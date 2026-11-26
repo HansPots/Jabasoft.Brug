@@ -92,6 +92,7 @@ public sealed partial class MainWindow : Window
         "tabstudio.referenties" => new Modules.TabStudio.Leerdata(referenties: true),
         "tabstudio.meting" => new Modules.TabStudio.Meting(),
         "aistudio.project" => new Modules.AiStudio.ProjectScherm(),
+        "aistudio.zoeken" => new Modules.AiStudio.ZoekScherm(),
         _ => new LegePagina(onderdeel),
     };
 
