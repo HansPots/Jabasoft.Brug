@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body, #host { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
+</style>
+<link rel="stylesheet" href="vs/editor/editor.main.css" />
+</head>
+<body>
+<div id="host"></div>
+<script src="vs/loader.js"></script>
+<script>
+  require.config({ paths: { vs: 'vs' } });
+
+  self.MonacoEnvironment = {
+    getWorkerUrl: function () { return 'vs/editor/editor.worker.js'; }
+  };
+
+  var editor = null;
+  var diff = null;
+  var original = null;
+  var modified = null;
+  var opties = { readOnly: false, wordWrap: 'off', lineNumbers: 'on' };
+
+  function post(type, value) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage({ type: type, value: value });
+    }
+  }
+
+  function taal(pad) {
+    var p = (pad || '').toLowerCase();
+    var i = p.lastIndexOf('.');
+    var ext = i >= 0 ? p.substring(i) : '';
+    var map = {
+      '.cs': 'csharp', '.xaml': 'xml', '.xml': 'xml', '.csproj': 'xml', '.props': 'xml', '.targets': 'xml',
+      '.slnx': 'xml', '.config': 'xml', '.md': 'markdown', '.json': 'json', '.js': 'javascript',
+      '.ts': 'typescript', '.html': 'html', '.css': 'css', '.sql': 'sql', '.ps1': 'powershell',
+      '.yml': 'yaml', '.yaml': 'yaml', '.py': 'python', '.sh': 'shell', '.bat': 'bat', '.vb': 'vb', '.fs': 'fsharp'
+    };
+    return map[ext] || 'plaintext';
+  }
+
+  function opruimen() {
+    if (editor) { editor.dispose(); editor = null; }
+    if (diff) { diff.dispose(); diff = null; }
+    if (original) { original.dispose(); original = null; }
+    if (modified) { modified.dispose(); modified = null; }
+  }
+
+  window.api = {
+    toonCode: function (tekst, pad, alleenLezen) {
+      opruimen();
+      opties.readOnly = !!alleenLezen;
+      modified = monaco.editor.createModel(tekst || '', taal(pad));
+      editor = monaco.editor.create(document.getElementById('host'), {
+        model: modified, automaticLayout: true, minimap: { enabled: true },
+        readOnly: opties.readOnly, wordWrap: opties.wordWrap, lineNumbers: opties.lineNumbers,
+        scrollBeyondLastLine: false
+      });
+      modified.onDidChangeContent(function () { post('changed', modified.getValue()); });
+    },
+
+    toonDiff: function (oud, nieuw, pad, alleenLezen) {
+      opruimen();
+      var t = taal(pad);
+      opties.readOnly = !!alleenLezen;
+      original = monaco.editor.createModel(oud || '', t);
+      modified = monaco.editor.createModel(nieuw || '', t);
+      diff = monaco.editor.createDiffEditor(document.getElementById('host'), {
+        automaticLayout: true, originalEditable: false, readOnly: opties.readOnly,
+        renderSideBySide: true, ignoreTrimWhitespace: false, scrollBeyondLastLine: false,
+        wordWrap: opties.wordWrap, lineNumbers: opties.lineNumbers,
+        hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 3 },
+        enableSplitViewResizing: true
+      });
+      diff.setModel({ original: original, modified: modified });
+      modified.onDidChangeContent(function () { post('changed', modified.getValue()); });
+    },
+
+    // Bouwfouten als rode kronkellijnen in de bewerkbare kant (modified):
+    // [{ regel, kolom, melding }]. Monaco schuift ze mee bij typen.
+    zetFouten: function (fouten) {
+      if (!modified) { return; }
+      var lijst = (fouten || []).map(function (f) {
+        var regel = Math.max(1, Math.min(f.regel || 1, modified.getLineCount()));
+        var kolom = Math.max(1, f.kolom || 1);
+        return {
+          severity: monaco.MarkerSeverity.Error,
+          message: f.melding || '',
+          startLineNumber: regel, startColumn: kolom,
+          endLineNumber: regel, endColumn: modified.getLineMaxColumn(regel)
+        };
+      });
+      monaco.editor.setModelMarkers(modified, 'bouw', lijst);
+    },
+
+    gaNaarRegel: function (regel) {
+      var doel = diff ? diff.getModifiedEditor() : editor;
+      if (!doel) { return; }
+      doel.revealLineInCenter(regel);
+      doel.setPosition({ lineNumber: regel, column: 1 });
+      doel.focus();
+    },
+
+    zetTekst: function (tekst) { if (modified) { modified.setValue(tekst || ''); } },
+    haalTekst: function () { return modified ? modified.getValue() : ''; },
+
+    zetAlleenLezen: function (waarde) {
+      opties.readOnly = !!waarde;
+      if (editor) { editor.updateOptions({ readOnly: opties.readOnly }); }
+      if (diff) { diff.updateOptions({ readOnly: opties.readOnly }); }
+    },
+    zetWordWrap: function (aan) {
+      opties.wordWrap = aan ? 'on' : 'off';
+      if (editor) { editor.updateOptions({ wordWrap: opties.wordWrap }); }
+      if (diff) { diff.updateOptions({ wordWrap: opties.wordWrap }); }
+    },
+    zetRegelnummers: function (aan) {
+      opties.lineNumbers = aan ? 'on' : 'off';
+      if (editor) { editor.updateOptions({ lineNumbers: opties.lineNumbers }); }
+      if (diff) { diff.updateOptions({ lineNumbers: opties.lineNumbers }); }
+    },
+    wis: function () { opruimen(); },
+    zetThema: function (donker) { monaco.editor.setTheme(donker ? 'jabasoft-donker' : 'jabasoft'); }
+  };
+
+  require(['vs/editor/editor.main'], function () {
+    // Zachtere achtergrond dan het spierwitte standaardthema 'vs'.
+    monaco.editor.defineTheme('jabasoft', {
+      base: 'vs',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#C7C7B8',
+        'editorGutter.background': '#C7C7B8',
+        'editor.lineHighlightBackground': '#BDBDAE',
+        'editorLineNumber.foreground': '#6E6E63',
+        'editorWidget.background': '#BFBFB0',
+        'minimap.background': '#C7C7B8',
+        'scrollbar.shadow': '#00000000'
+      }
+    });
+    monaco.editor.defineTheme('jabasoft-donker', {
+      base: 'vs-dark',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#1E1E1E',
+        'editorGutter.background': '#1E1E1E',
+        'editor.lineHighlightBackground': '#2A2A2A',
+        'editorLineNumber.foreground': '#858585',
+        'minimap.background': '#1E1E1E'
+      }
+    });
+    monaco.editor.setTheme('jabasoft');
+    post('ready', '');
+  }, function (fout) {
+    post('error', String((fout && fout.message) || fout));
+  });
+</script>
+</body>
+</html>

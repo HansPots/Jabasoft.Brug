@@ -58,13 +58,6 @@ public sealed class TabSpeler : UserControl
     private double _wachtendeDuurMs;
     private string _wachtendeContext = "{}";
 
-    static TabSpeler()
-    {
-        // De browsergegevens van WebView2 (cache) niet naast de exe maar bij de Brug.
-        Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Jabasoft", "Brug", "WebView2"));
-    }
-
     public TabSpeler()
     {
         _klok = DispatcherQueue.GetForCurrentThread().CreateTimer();

@@ -58,7 +58,22 @@ public static class Menukaart
             new("tabstudio.meting", "Meting", "",
                 "Hoe goed de tabs zijn: de leercurve van het snaarmodel.", Fase: 5),
         ]),
-        new("aistudio", "AI Studio", "", Fase: 6, Beschikbaar: false),
+        // AI Studio is de derde (fase 6): werken aan een Visual Studio-project met de taalmodellen via de broker.
+        new("aistudio", "AI Studio", "", Kinderen:
+        [
+            new("aistudio.project", "Project", "",
+                "Het Visual Studio-project kiezen waar AI Studio mee werkt, met de boom zoals de Solution Explorer.", Fase: 6),
+            new("aistudio.afhankelijkheden", "Afhankelijkheden", "",
+                "Welke projecten op elkaar leunen, getekend uit de projectbestanden, met uitleg van het model.", Fase: 6),
+            new("aistudio.zoeken", "Zoeken", "",
+                "Op trefwoord en op betekenis zoeken door het project, met de code ernaast.", Fase: 6),
+            new("aistudio.assistent", "Assistent", "",
+                "Een gesprek over het project: het model krijgt context uit de zoekindex en wordt nagekeken.", Fase: 6),
+            new("aistudio.chat", "Chat", "",
+                "Een gewone chat zonder project, ook met afbeeldingen.", Fase: 6),
+            new("aistudio.codevoorstel", "Codevoorstel", "",
+                "Wat een voorstel verandert per bestand, proefbouw met herstelrondes, en toepassen.", Fase: 6),
+        ]),
         new("proefbank", "Proefbank", "", Fase: 8, Beschikbaar: false),
     ];
 

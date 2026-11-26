@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
 
-    <Version>2.0.0.65</Version>
+    <Version>2.0.0.66</Version>
     <Product>Jabasoft.Brug</Product>
   </PropertyGroup>
 
@@ -41,6 +41,8 @@
     <Content Include="Afbeeldingen\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- AlphaTab (MIT, alphatab.net) voor de TabSpeler van TabStudio: in een WebView2, via een virtuele host. -->
     <Content Include="Modules\TabStudio\AlphaTab\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Monaco (MIT, de editor van VS Code) voor het Codevak van AI Studio: in een WebView2, via een virtuele host. -->
+    <Content Include="Modules\AiStudio\Monaco\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

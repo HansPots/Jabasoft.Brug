@@ -68,6 +68,11 @@ public partial class App : Application
     {
         AppLog.Schrijf("brug", $"Jabasoft.Brug {Versie} gestart");
 
+        // De browsergegevens van alle WebView2-vlakken (TabSpeler, Codevak) niet naast de exe maar bij de Brug; moet
+        // gezet zijn voordat het eerste vlak opstart.
+        Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Jabasoft", "Brug", "WebView2"));
+
         _brokerLezer = new BrokerLoglezer(BrokerLog, Broker);
         _brokerLezer.Start();
 
