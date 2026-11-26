@@ -283,6 +283,20 @@ public sealed partial class Projectgesprek
         return (new Projectantwoord(laatsteAntwoord, vraag, keuze.Model, tokens, rondes, gecontroleerd, [.. _bronnen]), null);
     }
 
+    /// <summary>
+    /// Welke bestanden de Assistent bij deze vraag als context zou nemen, in volgorde, zonder het model te vragen:
+    /// precies dezelfde zoekstappen als <see cref="VraagAsync"/> bij een eerste vraag. Voor de zoek-meetlat.
+    /// <paramref name="EersteRonde"/>: hoeveel daarvan de eerste ronde meegaan.
+    /// </summary>
+    public async Task<(List<string> Paden, int EersteRonde)> ContextVoorAsync(string projectPad, string vraag)
+    {
+        var zoekVraag = BouwZoekvraag(vraag);
+        var semantisch = await ZoekRelevanteBestandenAsync(projectPad, zoekVraag);
+        var genoemd = BepaalGenoemdeBestanden(projectPad, zoekVraag);
+        var lijst = SamenstelContext(genoemd, semantisch, out var eersteRonde);
+        return ([.. lijst.Select(t => t.Pad).Take(MaxContextbestanden)], eersteRonde);
+    }
+
     /// <summary>Een korte vraag in een lopend gesprek ("en de ui dan?") hoort bij het onderwerp van de vorige vraag.</summary>
     private bool IsKortVervolg(string vraag) =>
         _verloop.Count > 0 && vraag.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 12;

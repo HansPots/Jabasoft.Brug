@@ -32,8 +32,13 @@ public sealed class ZoekScherm : UserControl
     private readonly TextBlock _leeg = Bouw.Melding("");
     private readonly TextBlock _codeTitel = Bouw.Kop("Code");
     private readonly Codevak _code = new() { AlleenLezen = true, Height = 620 };
+    private readonly MeetlatPaneel _meetlat = new();
+    private readonly SelectorBarItem _tabZoeken;
+    private readonly SelectorBarItem _tabMeetlat;
+    private readonly SelectorBar _tabs;
     private bool _bezig;
     private bool _geindexeerd;
+    private bool _meetlatGeladen;
 
     public ZoekScherm()
     {
@@ -59,11 +64,35 @@ public sealed class ZoekScherm : UserControl
         var raster = new Grid { ColumnSpacing = 24 };
         raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(520) });
         raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var resultaten = Bouw.Paneel("Resultaten", new Grid { Children = { _lijst, _leeg } });
+        var bijMeetvraag = Bouw.Knop("Bij meetvraag", (_, _) => NaarMeetlat(), "AccentBrushLight");
+        ToolTipService.SetToolTip(bijMeetvraag, "Zet de zoekvraag en het gekozen resultaat in het formulier op het tabblad Meetlat: dit bestand hoort bij deze vraag.");
+        var resultaten = Bouw.Paneel("Resultaten", new StackPanel { Spacing = 8, Children = { new Grid { Children = { _lijst, _leeg } }, bijMeetvraag } });
         var code = Bouw.Paneel("Code", new StackPanel { Spacing = 8, Children = { _codeTitel, _code } });
         Grid.SetColumn(code, 1);
         raster.Children.Add(resultaten);
         raster.Children.Add(code);
+
+        var zoeken = new StackPanel
+        {
+            Spacing = 24,
+            Children = { Bouw.Paneel("Zoeken", new StackPanel { Spacing = 10, Children = { balk, _stand, _index } }), raster },
+        };
+        _meetlat.Visibility = Visibility.Collapsed;
+        _tabZoeken = new SelectorBarItem { Text = "Zoeken", IsSelected = true };
+        _tabMeetlat = new SelectorBarItem { Text = "Meetlat" };
+        var tabs = new SelectorBar { Items = { _tabZoeken, _tabMeetlat } };
+        tabs.SelectionChanged += async (s, _) =>
+        {
+            var meetlat = s.SelectedItem == _tabMeetlat;
+            zoeken.Visibility = meetlat ? Visibility.Collapsed : Visibility.Visible;
+            _meetlat.Visibility = meetlat ? Visibility.Visible : Visibility.Collapsed;
+            if (meetlat && !_meetlatGeladen)
+            {
+                _meetlatGeladen = true;
+                await _meetlat.LaadAsync();
+            }
+        };
+        _tabs = tabs;
 
         Content = new ScrollViewer
         {
@@ -72,7 +101,7 @@ public sealed class ZoekScherm : UserControl
             {
                 Margin = new Thickness(32, 24, 32, 32),
                 Spacing = 24,
-                Children = { Bouw.Paneel("Zoeken", new StackPanel { Spacing = 10, Children = { balk, _stand, _index } }), raster },
+                Children = { tabs, zoeken, _meetlat },
             },
         };
 
@@ -244,6 +273,20 @@ public sealed class ZoekScherm : UserControl
         rij.Children.Add(pil);
         rij.Children.Add(pad);
         return rij;
+    }
+
+    /// <summary>Het gekozen resultaat (relatief pad) en de zoekvraag naar het formulier op het tabblad Meetlat.</summary>
+    private void NaarMeetlat()
+    {
+        if ((_lijst.SelectedItem as FrameworkElement)?.Tag is not string pad || string.IsNullOrWhiteSpace(HuidigProject.Pad))
+        {
+            _stand.Text = "Kies eerst een resultaat in de lijst.";
+            return;
+        }
+
+        var wortel = Path.GetDirectoryName(HuidigProject.Pad) ?? HuidigProject.Pad;
+        _meetlat.VoegToe(_vraag.Text.Trim(), Path.GetRelativePath(wortel, pad));
+        _tabs.SelectedItem = _tabMeetlat;
     }
 
     private void ToonCode()

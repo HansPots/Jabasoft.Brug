@@ -222,6 +222,37 @@ public static class BrugDatabase
         CREATE UNIQUE INDEX UX_Beurten_Volgorde ON aistudio.Beurten (GesprekId, Volgnummer);
         GO
         """ + "\n" + Triggers("aistudio", ("Gesprekken", "Id"), ("Beurten", "Id")),
+
+        // 5: AI Studio - de zoek-meetlat. Een meetvraag is een vraag met de bestanden die er echt bij horen (relatief
+        // aan de projectmap, één per regel); Nagekeken zet de gebruiker als hij de vraag heeft goedgekeurd. Een
+        // meetronde bewaart de uitslag van één meting, met het embeddingmodel erbij, zodat je ziet of iets beter werd.
+        """
+        CREATE TABLE aistudio.Meetvragen (
+            Id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Meetvragen PRIMARY KEY,
+            Project      NVARCHAR(1000) NOT NULL,
+            Vraag        NVARCHAR(1000) NOT NULL,
+            Bestanden    NVARCHAR(MAX)  NOT NULL,
+            Nagekeken    BIT            NOT NULL CONSTRAINT DF_Meetvragen_Nagekeken DEFAULT 0,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Meetvragen_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Meetvragen_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_Meetvragen_Project ON aistudio.Meetvragen (Project);
+
+        CREATE TABLE aistudio.Meetrondes (
+            Id              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Meetrondes PRIMARY KEY,
+            Project         NVARCHAR(1000) NOT NULL,
+            Embeddingmodel  NVARCHAR(200)  NOT NULL,
+            Vragen          INT            NOT NULL,
+            Nagekeken       INT            NOT NULL,
+            EersteRonde     FLOAT          NOT NULL,
+            Context         FLOAT          NOT NULL,
+            Top10           FLOAT          NOT NULL,
+            Mrr             FLOAT          NOT NULL,
+            Details         NVARCHAR(MAX)  NOT NULL,
+            CreatedAtUtc    DATETIME2 NOT NULL CONSTRAINT DF_Meetrondes_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc    DATETIME2 NOT NULL CONSTRAINT DF_Meetrondes_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_Meetrondes_Project ON aistudio.Meetrondes (Project);
+        GO
+        """ + "\n" + Triggers("aistudio", ("Meetvragen", "Id"), ("Meetrondes", "Id")),
     ];
 
     /// <summary>Per tabel een trigger die UpdatedAtUtc bijhoudt bij elke wijziging, als losse batches (GO ertussen).</summary>
