@@ -1,0 +1,28 @@
+<UserControl
+    x:Class="Jabasoft.Brug.App.Modules.TabStudio.Leerlijst"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tab="using:Jabasoft.Brug.App.Modules.TabStudio">
+
+    <!--
+        De lijst van leer- of referentievideo's: titel en wat er met de video is (plek in de wachtrij, hoeveel noten
+        bevestigd, of waarom hij mislukte). Een ListView met een gecompileerd sjabloon, zodat ook een wachtrij van
+        duizenden video's vlot blijft (alleen wat in beeld is wordt getekend). Mislukte video's staan onderaan, in de accentkleur.
+    -->
+    <ListView x:Name="Lijst" SelectionMode="Single" Padding="0,4,0,4">
+        <ListView.ItemTemplate>
+            <DataTemplate x:DataType="tab:LeerVideo">
+                <StackPanel Padding="0,6,0,6" Spacing="2">
+                    <TextBlock Text="{x:Bind TitelOfId}"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                    <TextBlock Text="{x:Bind Omschrijving}"
+                               FontSize="{StaticResource FontSizeSmall}"
+                               TextWrapping="Wrap"
+                               Foreground="{x:Bind tab:Leerlijst.Kleur(Status)}" />
+                </StackPanel>
+            </DataTemplate>
+        </ListView.ItemTemplate>
+    </ListView>
+</UserControl>

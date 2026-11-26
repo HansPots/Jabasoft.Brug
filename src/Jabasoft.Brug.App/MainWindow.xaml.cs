@@ -88,6 +88,8 @@ public sealed partial class MainWindow : Window
         "imagefunn.film" => new Modules.ImageFunn.FilmScherm(),
         "tabstudio.nieuw" => new Modules.TabStudio.NieuweTab(),
         "tabstudio.afspelen" => new Modules.TabStudio.Afspelen(),
+        "tabstudio.leerdata" => new Modules.TabStudio.Leerdata(referenties: false),
+        "tabstudio.referenties" => new Modules.TabStudio.Leerdata(referenties: true),
         _ => new LegePagina(onderdeel),
     };
 

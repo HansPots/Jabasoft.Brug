@@ -82,3 +82,52 @@ public sealed class TaakTabbron(string jobId) : ITabbron
         return resultaat;
     }
 }
+
+/// <summary>
+/// Een verwerkte leer- of referentievideo. Op schijf staan alleen de uitgelezen tab en de gehoorde noten: het geluid
+/// (en de video) haalt de service pas bij Afspelen tijdelijk op. Een verbetering past de uitgelezen tab aan, en
+/// daarmee de leervoorbeelden (of bij een referentie het juiste antwoord van de meting).
+/// </summary>
+public sealed class LeerTabbron(string videoId) : ITabbron
+{
+    public string Id => videoId;
+
+    public bool GeluidMeteen => false;
+
+    public async Task<(TabResultaat Tab, double DuurS)> LaadAsync() => AlsTab(await Tabservice.LeerVideoAsync(videoId));
+
+    public async Task<Dictionary<string, string>> GeluidAsync(Action<string> meld)
+    {
+        var stand = await Tabservice.StartLeerAfspelenAsync(videoId);
+        while (stand.Status == "bezig")
+        {
+            meld(string.IsNullOrWhiteSpace(stand.Stap) ? "Geluid voorbereiden…" : stand.Stap);
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            stand = await Tabservice.LeerAfspelenAsync(videoId);
+        }
+
+        return stand.Status == "klaar"
+            ? stand.Bestanden
+            : throw new TabserviceFout(stand.Fout ?? "Het geluid kon niet opgehaald worden.");
+    }
+
+    public Task<string?> VideoPadAsync() => Tabservice.LeerVideoPadAsync(videoId);
+
+    public async Task<TabResultaat?> CorrigeerAsync(Correctie c) =>
+        AlsTab(await Tabservice.VerbeterLeerTabAsync(videoId, c.Tijd, (c.VoorgesteldeSnaar, c.VoorgesteldeFret), (c.GekozenSnaar, c.GekozenFret))).Tab;
+
+    public async Task<TabResultaat?> NootErbijAsync(NootErbij noot) =>
+        AlsTab(await Tabservice.VerbeterLeerTabAsync(videoId, noot.Tijd, null, (noot.Snaar, noot.Fret))).Tab;
+
+    public async Task<TabResultaat?> NootWegAsync(NootWeg noot) =>
+        AlsTab(await Tabservice.VerbeterLeerTabAsync(videoId, noot.Tijd, null, null, noot.Midi)).Tab;
+
+    /// <summary>De uitgelezen tab als "taak" voor de speler; elke noot verwijderbaar (een verkeerd gelezen noot moet weg kunnen).</summary>
+    private static (TabResultaat Tab, double DuurS) AlsTab(LeerVideoDetail detail) =>
+        (TaakTabbron.Verwijderbaar(new TabResultaat
+        {
+            AlphaTex = detail.AlphaTex,
+            Kolommen = detail.Kolommen,
+            BeatKolommen = detail.BeatKolommen,
+        })!, detail.DuurS);
+}

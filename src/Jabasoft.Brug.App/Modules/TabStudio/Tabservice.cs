@@ -97,6 +97,71 @@ public static class Tabservice
     public static Task<TaakStatus> ZetNagekekenAsync(string jobId, bool nagekeken) =>
         StuurAsync<TaakStatus>($"/jobs/{Uri.EscapeDataString(jobId)}/nagekeken", new { nagekeken });
 
+    // ---------------------------------------------------------------- aanroepen: leerdata en referenties
+
+    public static Task<LeerdataOverzicht> LeerdataAsync() =>
+        MetServiceAsync(http => KrijgAsync<LeerdataOverzicht>(http, "/leerdata"));
+
+    /// <summary>Zet video's (losse links, playlists, kanalen) in de wachtrij, als trainingssong of als referentie.</summary>
+    public static Task<LeerToevoegAntwoord> VoegLeerVideosToeAsync(IEnumerable<string> links, bool referentie) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.PostAsJsonAsync("/leerdata", new { links, referentie }).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<LeerToevoegAntwoord>(await LeesAsync(antwoord).ConfigureAwait(false)) ?? new LeerToevoegAntwoord();
+    }, TimeSpan.FromMinutes(5));
+
+    public static Task<LeerVideoDetail> LeerVideoAsync(string videoId) =>
+        MetServiceAsync(http => KrijgAsync<LeerVideoDetail>(http, $"/leerdata/{Uri.EscapeDataString(videoId)}"));
+
+    public static Task<object> ZetAfgekeurdAsync(string videoId, bool afgekeurd) =>
+        StuurAsync<object>($"/leerdata/{Uri.EscapeDataString(videoId)}/afgekeurd", new { afgekeurd });
+
+    /// <summary>
+    /// Verbetert de uit beeld gelezen tab: in de kolom op <paramref name="tijd"/> gaat <paramref name="weg"/> (of de noot
+    /// met toonhoogte <paramref name="wegMidi"/>) eruit en/of komt <paramref name="erbij"/> erin.
+    /// </summary>
+    public static Task<LeerVideoDetail> VerbeterLeerTabAsync(string videoId, double tijd, (int Snaar, int Fret)? weg, (int Snaar, int Fret)? erbij, int? wegMidi = null) =>
+        StuurAsync<LeerVideoDetail>($"/leerdata/{Uri.EscapeDataString(videoId)}/tab", new
+        {
+            tijd,
+            weg = weg is { } w ? new[] { w.Snaar, w.Fret } : null,
+            erbij = erbij is { } e ? new[] { e.Snaar, e.Fret } : null,
+            weg_midi = wegMidi,
+        });
+
+    /// <summary>Laat de service een leervideo tijdelijk ophalen en in sporen scheiden, om af te spelen.</summary>
+    public static Task<LeerAfspeelStatus> StartLeerAfspelenAsync(string videoId) =>
+        StuurAsync<LeerAfspeelStatus>($"/leerdata/{Uri.EscapeDataString(videoId)}/afspelen", new { });
+
+    public static Task<LeerAfspeelStatus> LeerAfspelenAsync(string videoId) =>
+        MetServiceAsync(http => KrijgAsync<LeerAfspeelStatus>(http, $"/leerdata/{Uri.EscapeDataString(videoId)}/afspelen"));
+
+    public static Task<string?> LeerVideoPadAsync(string videoId) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.PostAsync($"/leerdata/{Uri.EscapeDataString(videoId)}/video", null).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(await LeesAsync(antwoord).ConfigureAwait(false));
+        return doc.RootElement.TryGetProperty("pad", out var pad) ? pad.GetString() : null;
+    }, TimeSpan.FromMinutes(10));
+
+    /// <summary>Pauzeert of hervat de trainingssongs, of met <paramref name="referenties"/> de referenties.</summary>
+    public static Task<object> ZetPauzeAsync(bool referenties, bool pauze) =>
+        StuurAsync<object>($"/leerdata/{(pauze ? "pauze" : "hervat")}?referenties={(referenties ? "true" : "false")}", new { });
+
+    /// <summary>Verwijdert een video met zijn tab en leervoorbeelden. False als hij nu verwerkt wordt.</summary>
+    public static Task<bool> VerwijderLeerVideoAsync(string videoId) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.DeleteAsync($"/leerdata/{Uri.EscapeDataString(videoId)}").ConfigureAwait(false);
+        if (antwoord.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            return false;
+        }
+
+        await LeesAsync(antwoord).ConfigureAwait(false);
+        return true;
+    });
+
+    public static Task<ModelStatus> ModelAsync() =>
+        MetServiceAsync(http => KrijgAsync<ModelStatus>(http, "/model"));
+
     // ---------------------------------------------------------------- aanroepen: hulp
 
     private static bool _draait;
