@@ -44,9 +44,22 @@ public static class Menukaart
             new("imagefunn.film", "Film maken", "",
                 "Een verhaal in scènes, met cast, sleutelbeelden en de film.", Fase: 4),
         ]),
-        new("aistudio", "AI Studio", "", Fase: 6, Beschikbaar: false),
-        new("tabstudio", "TabStudio", "", Fase: 6, Beschikbaar: false),
-        new("proefbank", "Proefbank", "", Fase: 6, Beschikbaar: false),
+        // TabStudio is de tweede (fase 5): van audio naar gitaartab, en het leren van de snaarkeuze.
+        new("tabstudio", "TabStudio", "", Kinderen:
+        [
+            new("tabstudio.nieuw", "Nieuwe tab", "",
+                "Een YouTube-link of eigen opname omzetten naar een gitaartab.", Fase: 5),
+            new("tabstudio.afspelen", "Afspelen", "",
+                "De bibliotheek: een tab afspelen met de echte opname, en noten verbeteren.", Fase: 5),
+            new("tabstudio.leerdata", "Leerdata", "",
+                "Video's met een tab in beeld waarvan TabStudio de snaarkeuze leert.", Fase: 5),
+            new("tabstudio.referenties", "Referenties", "",
+                "De stukken waarmee de meting werkt, met hun juiste tab.", Fase: 5),
+            new("tabstudio.meting", "Meting", "",
+                "Hoe goed de tabs zijn: de leercurve van het snaarmodel.", Fase: 5),
+        ]),
+        new("aistudio", "AI Studio", "", Fase: 7, Beschikbaar: false),
+        new("proefbank", "Proefbank", "", Fase: 7, Beschikbaar: false),
     ];
 
     /// <summary>Zoekt een onderdeel op sleutel, ook in submenu's.</summary>

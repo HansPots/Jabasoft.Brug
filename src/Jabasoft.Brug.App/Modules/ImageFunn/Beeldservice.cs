@@ -408,48 +408,8 @@ public static class Beeldservice
             return;
         }
 
-        foreach (var pid in ProcessenOpPoort(5330))
-        {
-            try
-            {
-                using var proces = Process.GetProcessById(pid);
-                proces.Kill(entireProcessTree: true);
-            }
-            catch (Exception)
-            {
-                // Al weg of geen rechten.
-            }
-        }
-
+        Diensten.Poorten.Stop(5330);
         await Task.Delay(500).ConfigureAwait(false);
-    }
-
-    private static IEnumerable<int> ProcessenOpPoort(int poort)
-    {
-        try
-        {
-            using var netstat = Process.Start(new ProcessStartInfo
-            {
-                FileName = "netstat.exe",
-                Arguments = "-ano -p tcp",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-            });
-            var uitvoer = netstat?.StandardOutput.ReadToEnd() ?? "";
-            netstat?.WaitForExit(5000);
-            return uitvoer.Split('\n')
-                .Select(r => r.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                .Where(d => d.Length >= 5 && d[1].EndsWith($":{poort}", StringComparison.Ordinal) && d[3] == "LISTENING")
-                .Select(d => int.TryParse(d[4], out var pid) ? pid : 0)
-                .Where(pid => pid > 0)
-                .Distinct()
-                .ToList();
-        }
-        catch (Exception)
-        {
-            return [];
-        }
     }
 
     private static string Meld(string fout)

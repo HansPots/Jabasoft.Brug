@@ -77,7 +77,7 @@ public sealed class Instellingen : BrokerPagina
         var onder = Bouw.Kolommen(3);
         Bouw.Zet(onder, GoosePaneel(await goose, modellen), 0, 0);
         Bouw.Zet(onder, HermesPaneel(await hermes, modellen), 0, 1);
-        Bouw.Zet(onder, new StackPanel { Spacing = 24, Children = { BestandenPaneel(), ImageFunnPaneel() } }, 0, 2);
+        Bouw.Zet(onder, new StackPanel { Spacing = 24, Children = { BestandenPaneel(), ImageFunnPaneel(), TabStudioPaneel() } }, 0, 2);
         Lijf.Children.Add(onder);
     }
 
@@ -148,6 +148,46 @@ public sealed class Instellingen : BrokerPagina
         });
 
         return Bouw.Paneel("ImageFunn", new StackPanel { Spacing = 14, Children = { model, stoppen, opslaan, melding } });
+    }
+
+    /// <summary>TabStudio: van welke browser yt-dlp de YouTube-cookies leest (tegen 403 en leeftijdscontrole), met een test.</summary>
+    private static Controls.Paneel TabStudioPaneel()
+    {
+        var browsers = Modules.TabStudio.Tabservice.Browsers;
+        var huidig = Modules.TabStudio.Tabservice.CookieBrowser;
+        var keuze = Keuze("Browser voor YouTube-cookies", browsers.Select(b => b.Naam), browsers.FirstOrDefault(b => b.Tag == huidig).Naam ?? browsers[0].Naam, bewerkbaar: false);
+        string GekozenTag() => browsers.First(b => b.Naam == (keuze.SelectedItem as string)).Tag;
+
+        var melding = Bouw.Melding($"Taken, leerdata en modellen staan in {Gegevensmap.Pad}\\TabStudio. Chrome versleutelt zijn cookies; Firefox werkt meestal wel.");
+
+        Button? testen = null;
+        testen = Bouw.Knop("Testen", async (_, _) =>
+        {
+            testen!.IsEnabled = false;
+            melding.Text = "Bezig met testen…";
+            var voortgang = new Progress<string>(t => melding.Text = t);
+            var (gelukt, uitleg) = await Modules.TabStudio.Tabservice.TestCookiesAsync(GekozenTag(), voortgang);
+            melding.Text = gelukt ? $"YouTube accepteert dit. {uitleg}" : $"Niet gelukt. {uitleg}";
+            testen.IsEnabled = true;
+        }, "AccentBrushLight");
+
+        var opslaan = Bouw.Knop("Opslaan", async (_, _) =>
+        {
+            var tag = GekozenTag();
+            var veranderd = tag != Modules.TabStudio.Tabservice.CookieBrowser;
+            Layout.Voorkeuren.Bewaar(Modules.TabStudio.Tabservice.VoorkeurCookies, tag);
+            if (veranderd)
+            {
+                // De service leest de keuze bij het starten: nu stoppen, de volgende download start hem opnieuw.
+                await Modules.TabStudio.Tabservice.HerstartBijVolgendGebruikAsync();
+            }
+
+            melding.Text = $"Bewaard om {DateTime.Now:HH:mm:ss}.";
+            App.AppLog.Schrijf("tabstudio", $"Instellingen bewaard: cookies van {(tag.Length > 0 ? tag : "geen browser")}");
+        });
+
+        var knoppen = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { testen, opslaan } };
+        return Bouw.Paneel("TabStudio", new StackPanel { Spacing = 14, Children = { keuze, knoppen, melding } });
     }
 
     /// <summary>Broker: naar welke server hij alles stuurt, en waar die servers zitten.</summary>

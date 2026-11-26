@@ -62,6 +62,134 @@ public static class BrugDatabase
             UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Favorieten_Updated DEFAULT SYSUTCDATETIME(),
             CONSTRAINT PK_Favorieten PRIMARY KEY (Naam, Onderdeel));
         """,
+
+        // 3: TabStudio - eigen schema; de Python-service (TabStudio.Audio) schrijft hierin. Vervangt de database
+        // JabaSoftTabStudio, waaruit Modules\TabStudio\Overstap de gegevens eenmalig overzet. UpdatedAtUtc houden
+        // triggers bij. Batches gescheiden door GO (een trigger moet zijn eigen batch hebben).
+        """
+        CREATE SCHEMA tabstudio;
+        GO
+        CREATE TABLE dbo.Overgezet (
+            Onderdeel    NVARCHAR(50)   NOT NULL CONSTRAINT PK_Overgezet PRIMARY KEY,
+            Toelichting  NVARCHAR(1000) NOT NULL CONSTRAINT DF_Overgezet_Toelichting DEFAULT '',
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Overgezet_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Overgezet_Updated DEFAULT SYSUTCDATETIME());
+
+        CREATE TABLE tabstudio.Taken (
+            JobId        NVARCHAR(100)  NOT NULL CONSTRAINT PK_Taken PRIMARY KEY,
+            Titel        NVARCHAR(400)  NOT NULL CONSTRAINT DF_Taken_Titel DEFAULT '',
+            Bron         NVARCHAR(800)  NOT NULL,
+            Status       NVARCHAR(20)   NOT NULL CONSTRAINT DF_Taken_Status DEFAULT 'wachtend'
+                         CONSTRAINT CK_Taken_Status CHECK (Status IN ('wachtend', 'bezig', 'klaar', 'mislukt')),
+            Nagekeken    BIT            NOT NULL CONSTRAINT DF_Taken_Nagekeken DEFAULT 0,
+            Foutmelding  NVARCHAR(2000) NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Taken_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Taken_Updated DEFAULT SYSUTCDATETIME());
+
+        CREATE TABLE tabstudio.Correcties (
+            Id                UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_Correcties PRIMARY KEY CONSTRAINT DF_Correcties_Id DEFAULT NEWID(),
+            JobId             NVARCHAR(100) NOT NULL CONSTRAINT FK_Correcties_Taken REFERENCES tabstudio.Taken (JobId) ON DELETE CASCADE,
+            Tijd              FLOAT NOT NULL,
+            Midi              INT   NOT NULL,
+            VoorgesteldeSnaar INT   NOT NULL,
+            VoorgesteldeFret  INT   NOT NULL,
+            GekozenSnaar      INT   NOT NULL,
+            GekozenFret       INT   NOT NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Correcties_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Correcties_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_Correcties_Opzoek ON tabstudio.Correcties (JobId, Tijd, Midi);
+
+        CREATE TABLE tabstudio.ExtraNoten (
+            Id           UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_ExtraNoten PRIMARY KEY CONSTRAINT DF_ExtraNoten_Id DEFAULT NEWID(),
+            JobId        NVARCHAR(100) NOT NULL CONSTRAINT FK_ExtraNoten_Taken REFERENCES tabstudio.Taken (JobId) ON DELETE CASCADE,
+            Tijd         FLOAT NOT NULL,
+            MelodieMidi  INT   NOT NULL,
+            Midi         INT   NOT NULL,
+            Snaar        INT   NOT NULL,
+            Fret         INT   NOT NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_ExtraNoten_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_ExtraNoten_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_ExtraNoten_Opzoek ON tabstudio.ExtraNoten (JobId, Tijd, Midi);
+
+        CREATE TABLE tabstudio.VerwijderdeNoten (
+            Id           UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_VerwijderdeNoten PRIMARY KEY CONSTRAINT DF_VerwijderdeNoten_Id DEFAULT NEWID(),
+            JobId        NVARCHAR(100) NOT NULL CONSTRAINT FK_VerwijderdeNoten_Taken REFERENCES tabstudio.Taken (JobId) ON DELETE CASCADE,
+            Tijd         FLOAT NOT NULL,
+            Midi         INT   NOT NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_VerwijderdeNoten_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_VerwijderdeNoten_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_VerwijderdeNoten_Opzoek ON tabstudio.VerwijderdeNoten (JobId, Tijd, Midi);
+
+        CREATE TABLE tabstudio.LeerVideos (
+            VideoId         NVARCHAR(64)   NOT NULL CONSTRAINT PK_LeerVideos PRIMARY KEY,
+            Bron            NVARCHAR(10)   NOT NULL CONSTRAINT DF_LeerVideos_Bron DEFAULT 'youtube'
+                            CONSTRAINT CK_LeerVideos_Bron CHECK (Bron IN ('youtube', 'eigen')),
+            Url             NVARCHAR(400)  NOT NULL,
+            Titel           NVARCHAR(400)  NOT NULL CONSTRAINT DF_LeerVideos_Titel DEFAULT '',
+            Status          NVARCHAR(20)   NOT NULL CONSTRAINT DF_LeerVideos_Status DEFAULT 'wachtrij',
+            Stap            NVARCHAR(200)  NOT NULL CONSTRAINT DF_LeerVideos_Stap DEFAULT '',
+            Afgekeurd       BIT            NOT NULL CONSTRAINT DF_LeerVideos_Afgekeurd DEFAULT 0,
+            AantalOcrNoten  INT            NOT NULL CONSTRAINT DF_LeerVideos_Ocr DEFAULT 0,
+            AantalLeerNoten INT            NOT NULL CONSTRAINT DF_LeerVideos_Leer DEFAULT 0,
+            DuurS           FLOAT          NOT NULL CONSTRAINT DF_LeerVideos_Duur DEFAULT 0,
+            Foutmelding     NVARCHAR(1000) NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_LeerVideos_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_LeerVideos_Updated DEFAULT SYSUTCDATETIME());
+
+        CREATE TABLE tabstudio.LeerNoten (
+            Id           UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_LeerNoten PRIMARY KEY CONSTRAINT DF_LeerNoten_Id DEFAULT NEWID(),
+            VideoId      NVARCHAR(64) NOT NULL CONSTRAINT FK_LeerNoten_LeerVideos REFERENCES tabstudio.LeerVideos (VideoId) ON DELETE CASCADE,
+            Tijd         FLOAT NOT NULL,
+            Midi         INT   NOT NULL,
+            Snaar        INT   NOT NULL,
+            Fret         INT   NOT NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_LeerNoten_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_LeerNoten_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_LeerNoten_Video ON tabstudio.LeerNoten (VideoId, Tijd);
+
+        CREATE TABLE tabstudio.Meetstukken (
+            VideoId      NVARCHAR(64) NOT NULL CONSTRAINT PK_Meetstukken PRIMARY KEY
+                         CONSTRAINT FK_Meetstukken_LeerVideos REFERENCES tabstudio.LeerVideos (VideoId) ON DELETE CASCADE,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Meetstukken_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Meetstukken_Updated DEFAULT SYSUTCDATETIME());
+
+        CREATE TABLE tabstudio.MeetRuns (
+            Id              UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_MeetRuns PRIMARY KEY CONSTRAINT DF_MeetRuns_Id DEFAULT NEWID(),
+            Label           NVARCHAR(200) NOT NULL CONSTRAINT DF_MeetRuns_Label DEFAULT '',
+            AantalSongs     INT NULL,
+            AantalLeerNoten INT NOT NULL CONSTRAINT DF_MeetRuns_Leer DEFAULT 0,
+            AantalStukken   INT NOT NULL CONSTRAINT DF_MeetRuns_Stukken DEFAULT 0,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_MeetRuns_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_MeetRuns_Updated DEFAULT SYSUTCDATETIME());
+
+        CREATE TABLE tabstudio.MeetResultaten (
+            Id            UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_MeetResultaten PRIMARY KEY CONSTRAINT DF_MeetResultaten_Id DEFAULT NEWID(),
+            RunId         UNIQUEIDENTIFIER NOT NULL CONSTRAINT FK_MeetResultaten_MeetRuns REFERENCES tabstudio.MeetRuns (Id) ON DELETE CASCADE,
+            Methode       NVARCHAR(50)  NOT NULL,
+            StukId        NVARCHAR(64)  NOT NULL,
+            StukNaam      NVARCHAR(400) NOT NULL CONSTRAINT DF_MeetResultaten_Naam DEFAULT '',
+            Bron          NVARCHAR(20)  NOT NULL,
+            AantalNoten   INT   NOT NULL CONSTRAINT DF_MeetResultaten_Noten DEFAULT 0,
+            PitchRecall   FLOAT NOT NULL CONSTRAINT DF_MeetResultaten_PR DEFAULT 0,
+            PitchPrecisie FLOAT NOT NULL CONSTRAINT DF_MeetResultaten_PP DEFAULT 0,
+            TabRecall     FLOAT NOT NULL CONSTRAINT DF_MeetResultaten_TR DEFAULT 0,
+            TabPrecisie   FLOAT NOT NULL CONSTRAINT DF_MeetResultaten_TP DEFAULT 0,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_MeetResultaten_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_MeetResultaten_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_MeetResultaten_Run ON tabstudio.MeetResultaten (RunId, Methode);
+        GO
+        """ + "\n" + string.Join("\nGO\n", new (string Tabel, string Sleutel)[]
+        {
+            ("Taken", "JobId"), ("Correcties", "Id"), ("ExtraNoten", "Id"), ("VerwijderdeNoten", "Id"),
+            ("LeerVideos", "VideoId"), ("LeerNoten", "Id"), ("Meetstukken", "VideoId"), ("MeetRuns", "Id"), ("MeetResultaten", "Id"),
+        }.Select(t => $"""
+            CREATE TRIGGER tabstudio.TR_{t.Tabel}_UpdatedAtUtc ON tabstudio.{t.Tabel} AFTER UPDATE AS
+            BEGIN
+                SET NOCOUNT ON;
+                IF UPDATE(UpdatedAtUtc) RETURN;
+                UPDATE d SET UpdatedAtUtc = SYSUTCDATETIME() FROM tabstudio.{t.Tabel} d JOIN inserted i ON i.{t.Sleutel} = d.{t.Sleutel};
+            END
+            """)),
     ];
 
     /// <summary>Zelf ingestelde kwaliteit per model en eigen favorieten (model, onderdeel).</summary>
@@ -174,8 +302,20 @@ public static class BrugDatabase
                 var huidig = Convert.ToInt32(await lees.ExecuteScalarAsync());
                 for (var stap = huidig; stap < Stappen.Length; stap++)
                 {
-                    await VoerAsync(verbinding, Stappen[stap]);
-                    await VoerAsync(verbinding, $"INSERT INTO dbo.Schemaversie (Versie) VALUES ({stap + 1})");
+                    // Eén stap in één transactie, zodat een halve stap niet blijft staan; GO-regels scheiden batches.
+                    await using var transactie = (SqlTransaction)await verbinding.BeginTransactionAsync();
+                    foreach (var batch in Batches(Stappen[stap]))
+                    {
+                        await using var opdracht = new SqlCommand(batch, verbinding, transactie);
+                        await opdracht.ExecuteNonQueryAsync();
+                    }
+
+                    await using (var versie = new SqlCommand($"INSERT INTO dbo.Schemaversie (Versie) VALUES ({stap + 1})", verbinding, transactie))
+                    {
+                        await versie.ExecuteNonQueryAsync();
+                    }
+
+                    await transactie.CommitAsync();
                     App.AppLog.Schrijf("brug", $"Database {Naam}: stap {stap + 1} uitgevoerd");
                 }
             }
@@ -316,4 +456,9 @@ public static class BrugDatabase
         await using var opdracht = new SqlCommand(sql, verbinding);
         await opdracht.ExecuteNonQueryAsync();
     }
+
+    /// <summary>De batches van een stap: gescheiden door regels met alleen GO, zoals in een SQL-script.</summary>
+    private static IEnumerable<string> Batches(string sql) =>
+        System.Text.RegularExpressions.Regex.Split(sql, @"^\s*GO\s*$", System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            .Where(b => !string.IsNullOrWhiteSpace(b));
 }
