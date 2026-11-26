@@ -108,6 +108,7 @@ public sealed class NieuweTab : UserControl
                 return;
             }
 
+            await Videokaartdeling.TabBegintAsync();
             var jobId = await Tabservice.StartTaakAsync(bron);
             App.AppLog.Schrijf("tabstudio", $"Nieuwe tab gestart: {Onderdelen.Kort(bron, 80)}");
             while (true)

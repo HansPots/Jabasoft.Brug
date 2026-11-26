@@ -360,6 +360,11 @@ public sealed class Leerdata : UserControl, IVerversbaar
         _pauze.IsEnabled = false;
         try
         {
+            if (_gepauzeerd)
+            {
+                await Videokaartdeling.TabBegintAsync();
+            }
+
             await Tabservice.ZetPauzeAsync(_referenties, pauze: !_gepauzeerd);
             App.AppLog.Schrijf("tabstudio", $"{(_referenties ? "Referenties" : "Leerdata")} {(_gepauzeerd ? "hervat" : "gepauzeerd")}");
             await VerversAsync();

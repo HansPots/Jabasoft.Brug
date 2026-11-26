@@ -62,6 +62,7 @@ public static class Beeldservice
     public static async Task<string> StartAsync(BeeldOpdracht opdracht, IProgress<string>? melding = null)
     {
         melding?.Report("Videogeheugen vrijmaken…");
+        await TabStudio.Videokaartdeling.BeeldBegintAsync().ConfigureAwait(false);
         await Taalmodellen.OntlaadAsync().ConfigureAwait(false);
         await HerstartBijAnderModelAsync(opdracht, melding).ConfigureAwait(false);
 

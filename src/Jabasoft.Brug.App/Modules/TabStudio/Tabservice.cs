@@ -162,6 +162,39 @@ public static class Tabservice
     public static Task<ModelStatus> ModelAsync() =>
         MetServiceAsync(http => KrijgAsync<ModelStatus>(http, "/model"));
 
+    // ---------------------------------------------------------------- zonder de service te starten
+
+    /// <summary>Het leerdata-overzicht als de service al draait; null als hij niet draait (dan wordt hij ook niet gestart).</summary>
+    public static async Task<LeerdataOverzicht?> LeerdataAlsHijDraaitAsync()
+    {
+        try
+        {
+            using var http = new HttpClient { BaseAddress = new Uri(Adres), Timeout = TimeSpan.FromSeconds(5) };
+            return await http.GetFromJsonAsync<LeerdataOverzicht>("/leerdata").ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Pauzeert (met een reden) of hervat een soort als de service al draait. False als dat niet lukte.</summary>
+    public static async Task<bool> ZetPauzeZonderStartAsync(bool referenties, bool pauze, string reden = "")
+    {
+        try
+        {
+            using var http = new HttpClient { BaseAddress = new Uri(Adres), Timeout = TimeSpan.FromSeconds(10) };
+            var pad = $"/leerdata/{(pauze ? "pauze" : "hervat")}?referenties={(referenties ? "true" : "false")}"
+                      + (reden.Length > 0 ? $"&reden={Uri.EscapeDataString(reden)}" : "");
+            using var antwoord = await http.PostAsync(pad, null).ConfigureAwait(false);
+            return antwoord.IsSuccessStatusCode;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     // ---------------------------------------------------------------- aanroepen: meting
 
     public static Task<MetingOverzicht> MetingAsync() =>
@@ -235,6 +268,9 @@ public static class Tabservice
         }
 
         _draait = true;
+
+        // Na een herstart van de Brug kan er nog een pauze van de videokaartdeling staan: die zo nodig opheffen.
+        _ = Videokaartdeling.HervatAlsBeeldKlaarIsAsync();
     }
 
     private static Task<T> KrijgAsync<T>(HttpClient http, string pad) => Task.Run(async () =>

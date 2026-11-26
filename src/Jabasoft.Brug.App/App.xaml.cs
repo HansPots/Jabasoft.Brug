@@ -73,6 +73,7 @@ public partial class App : Application
 
         Meter.Start();
         Wachtrij.Start();
+        Modules.TabStudio.Tabvolger.Start();
         Gezondheid.Start();
 
         // Eigen database (JabasoftBrug) op de achtergrond klaarzetten; de
