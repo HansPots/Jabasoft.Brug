@@ -30,6 +30,9 @@ public sealed class AssistentScherm : UserControl
         _projectVak.Behandel = VraagProjectAsync;
         _projectVak.Gewist += (_, _) => _project.Wis();
         _projectVak.Hersteld += (_, beurten) => _project.Herstel(beurten);
+        var voorstel = Bouw.Knop("Codevoorstel", async (_, _) => await _projectVak.VoerUitAsync(MaakVoorstelAsync), "AccentBrushLight");
+        ToolTipService.SetToolTip(voorstel, "Laat het codemodel de besproken wijziging uitschrijven, proefbouwen en zo nodig herstellen. Toepassen doe je daarna op AI Studio › Codevoorstel.");
+        _projectVak.VoegKnopToe(voorstel);
 
         _beeldVak = new Gespreksvak("afbeelding",
             "Plak, sleep of kies een afbeelding (een schermontwerp, een schets) en vraag wat je wilt: beschrijven, nabouwen in HTML, verbeteren.",
@@ -135,6 +138,83 @@ public sealed class AssistentScherm : UserControl
         _projectVak.Meld("");
         await _projectVak.BewaarAsync(new Beurt("user", weergave, antwoord.ModelVraag == weergave ? null : antwoord.ModelVraag));
         await _projectVak.BewaarAsync(new Beurt("assistant", antwoord.Antwoord, null, antwoord.Model, antwoord.Tokens));
+    }
+
+    /// <summary>
+    /// De knop Codevoorstel: welke bestanden het antwoord besloeg, bij meer dan één (of een nieuw bestand) eerst
+    /// kiezen, dan de voorstellen maken en proefbouwen, en naar het scherm Codevoorstel sturen.
+    /// </summary>
+    private async Task MaakVoorstelAsync(CancellationToken stop)
+    {
+        var pad = HuidigProject.Pad;
+        if (string.IsNullOrWhiteSpace(pad) || !File.Exists(pad))
+        {
+            _projectVak.Toon("melding", "Kies eerst een project op AI Studio › Project.");
+            return;
+        }
+
+        var doelwitten = _project.BepaalDoelwitten(pad);
+        if (doelwitten.Count == 0)
+        {
+            _projectVak.Toon("melding", "Over welk bestand gaat dit? Noem de bestandsnaam in een vraag, dan stel ik daar een codevoorstel voor op.");
+            return;
+        }
+
+        // Een nieuw bestand aanmaken is altijd een bewuste keuze: dan altijd de lijst, ook bij één kandidaat.
+        var gekozen = doelwitten.Count == 1 && !doelwitten[0].IsNieuw ? doelwitten : await KiesBestandenAsync(doelwitten);
+        if (gekozen.Count == 0)
+        {
+            return;
+        }
+
+        var klok = System.Diagnostics.Stopwatch.StartNew();
+        var (uitslag, tokens, fout) = await _project.MaakVoorstelAsync(pad, gekozen, _projectVak.Meld, stop);
+        _projectVak.Meld("");
+        if (uitslag is null)
+        {
+            var reden = $"Geen codevoorstel: {fout}";
+            _projectVak.Toon("melding", reden);
+            await _projectVak.BewaarAsync(new Beurt("melding", reden));
+            return;
+        }
+
+        var tekst = $"Codevoorstel klaar: {string.Join(", ", uitslag.Voorstellen.Select(v => v.RelatiefPad))}. {Analyse.Bouwstatus.Tekst(uitslag)}"
+                    + (fout is null ? "" : $"\nNiet gelukt: {fout}")
+                    + $"\n{Bouw.Getal(tokens)} tokens in {klok.Elapsed.TotalSeconds:0} s. Bekijk en pas toe op AI Studio › Codevoorstel.";
+        _projectVak.Toon("melding", tekst);
+        await _projectVak.BewaarAsync(new Beurt("melding", tekst));
+        App.AppLog.Schrijf("aistudio", $"Codevoorstel: {uitslag.Voorstellen.Count} bestand(en), {uitslag.Type}, {tokens} tokens in {klok.Elapsed.TotalSeconds:0} s");
+        Voorstelpost.Stuur(new Voorstelpakket(uitslag, _project, pad));
+    }
+
+    /// <summary>Een lijst met vinkjes: bestaande bestanden staan aan, nieuwe bestanden uit (aanmaken kies je zelf).</summary>
+    private async Task<List<Bron>> KiesBestandenAsync(IReadOnlyList<Bron> doelwitten)
+    {
+        var vinkjes = doelwitten.Select(d => new CheckBox
+        {
+            Content = d.IsNieuw ? $"{d.Pad}  (nieuw bestand)" : d.Pad,
+            IsChecked = !d.IsNieuw,
+            Tag = d,
+        }).ToList();
+        var lijst = new StackPanel { Spacing = 4 };
+        lijst.Children.Add(Bouw.Melding("Voor welke bestanden wil je een voorstel? Elk bestand is een eigen vraag aan het codemodel."));
+        foreach (var vinkje in vinkjes)
+        {
+            lijst.Children.Add(vinkje);
+        }
+
+        var dialoog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Codevoorstel",
+            Content = new ScrollViewer { Content = lijst, MaxHeight = 480 },
+            PrimaryButtonText = "Maak voorstel",
+            CloseButtonText = "Annuleren",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        return await dialoog.ShowAsync() == ContentDialogResult.Primary
+            ? [.. vinkjes.Where(v => v.IsChecked == true).Select(v => (Bron)v.Tag)]
+            : [];
     }
 
     private void GebruikInProject()

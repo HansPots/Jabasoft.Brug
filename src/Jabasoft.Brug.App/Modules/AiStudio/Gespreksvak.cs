@@ -374,13 +374,34 @@ public sealed class Gespreksvak : UserControl
         _html = null;
         TekenBijlagen();
 
+        var behandel = Behandel!;
+        await VoerUitAsync(stop => behandel(new Vraagstuk(tekst, beelden, html, stop)));
+    }
+
+    /// <summary>Iets dat even duurt (een vraag, een codevoorstel): het vak staat zolang op bezig, met de knop Stop.</summary>
+    public async Task VoerUitAsync(Func<CancellationToken, Task> werk)
+    {
+        if (_bezig)
+        {
+            return;
+        }
+
         _bezig = true;
         _stopper = new CancellationTokenSource();
         _stel.IsEnabled = _nieuw.IsEnabled = _verwijder.IsEnabled = _gesprekken.IsEnabled = false;
+        foreach (var knop in _extra.Children.OfType<Control>())
+        {
+            knop.IsEnabled = false;
+        }
+
         _stop.Visibility = Visibility.Visible;
         try
         {
-            await Behandel(new Vraagstuk(tekst, beelden, html, _stopper.Token));
+            await werk(_stopper.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Toon("melding", "Gestopt.");
         }
         catch (Exception fout)
         {
@@ -394,6 +415,11 @@ public sealed class Gespreksvak : UserControl
             _stopper.Dispose();
             _stopper = null;
             _stel.IsEnabled = _nieuw.IsEnabled = _gesprekken.IsEnabled = true;
+            foreach (var knop in _extra.Children.OfType<Control>())
+            {
+                knop.IsEnabled = true;
+            }
+
             _verwijder.IsEnabled = _gesprekId is not null;
             _stop.Visibility = Visibility.Collapsed;
             _vraag.Focus(FocusState.Programmatic);

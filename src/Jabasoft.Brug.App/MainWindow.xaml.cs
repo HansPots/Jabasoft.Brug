@@ -34,6 +34,15 @@ public sealed partial class MainWindow : Window
                 await ontvanger.OntvangAsync(vraag.Pad);
             }
         };
+        // De Assistent maakte een codevoorstel: open AI Studio › Codevoorstel en geef het mee.
+        Modules.AiStudio.Voorstelpost.Klaar += (_, pakket) =>
+        {
+            Menu.Kies("aistudio.codevoorstel");
+            if (_schermen.TryGetValue("aistudio.codevoorstel", out var scherm) && scherm is Modules.AiStudio.CodevoorstelScherm ontvanger)
+            {
+                ontvanger.Ontvang(pakket);
+            }
+        };
         Modules.ImageFunn.Doorgeven.TekstGevraagd += (_, vraag) =>
         {
             Menu.Kies(vraag.Scherm);
@@ -95,6 +104,7 @@ public sealed partial class MainWindow : Window
         "aistudio.zoeken" => new Modules.AiStudio.ZoekScherm(),
         "aistudio.assistent" => new Modules.AiStudio.AssistentScherm(),
         "aistudio.chat" => new Modules.AiStudio.ChatScherm(),
+        "aistudio.codevoorstel" => new Modules.AiStudio.CodevoorstelScherm(),
         _ => new LegePagina(onderdeel),
     };
 
