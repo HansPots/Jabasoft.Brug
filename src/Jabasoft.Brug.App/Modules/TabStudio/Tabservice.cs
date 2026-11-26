@@ -11,7 +11,7 @@ namespace Jabasoft.Brug.App.Modules.TabStudio;
 
 /// <summary>
 /// De audio-service van TabStudio (Python, TabStudio.Audio\service.py op poort 5320): van audio naar tab, leerdata,
-/// meting. De code blijft tot fase 8 in de TabStudio-repo; de Brug start hem zelf, met zijn eigen database (schema
+/// meting. De code blijft tot fase 9 in de TabStudio-repo; de Brug start hem zelf, met zijn eigen database (schema
 /// tabstudio in JabasoftBrug), zijn bestanden in de gegevensmap en de gekozen browser voor YouTube-cookies (zie
 /// omgeving.py daar). Draait er nog een service van de oude TabStudio-app, dan wordt die gestopt.
 /// Vóór de eerste start zet <see cref="Overstap"/> de oude gegevens over.

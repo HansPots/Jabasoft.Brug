@@ -3,7 +3,7 @@ using Jabasoft.Brug.App.Modules.ImageFunn;
 namespace Jabasoft.Brug.App.Modules.TabStudio;
 
 /// <summary>
-/// TabStudio en ImageFunn op één videokaart (12 GB), tot de broker in fase 6 de GPU-beurt regelt:
+/// TabStudio en ImageFunn op één videokaart (12 GB), tot de broker in fase 7 de GPU-beurt regelt:
 /// - begint ImageFunn een opdracht terwijl de leerdata van TabStudio loopt (Demucs, noten horen, tab lezen), dan zet de
 ///   Brug die wachtrij op pauze met <see cref="Reden"/>; is de beeldservice klaar (geen model meer geladen, of gestopt),
 ///   dan hervat de Brug hem vanzelf;

@@ -24,7 +24,7 @@ public static class Beeldservice
     // Niet "localhost": uvicorn luistert alleen op 127.0.0.1, en dan probeert Windows eerst ::1 (2 s per verbinding).
     public const string Adres = "http://127.0.0.1:5330";
 
-    /// <summary>De Python-kant van ImageFunn: service.py met zijn eigen venv. Verhuist in fase 7 naar de Brug-repo.</summary>
+    /// <summary>De Python-kant van ImageFunn: service.py met zijn eigen venv. Verhuist in fase 9 naar de Brug-repo.</summary>
     public const string ServiceMap = @"D:\Repos\JabaSoft.ImageFunn\ImageFunn.Image";
 
     /// <summary>Voorkeuren: het standaard beeldmodel (leeg = de standaard van de service) en na hoeveel seconden stilstand de service stopt.</summary>

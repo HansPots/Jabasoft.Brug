@@ -58,8 +58,8 @@ public static class Menukaart
             new("tabstudio.meting", "Meting", "",
                 "Hoe goed de tabs zijn: de leercurve van het snaarmodel.", Fase: 5),
         ]),
-        new("aistudio", "AI Studio", "", Fase: 7, Beschikbaar: false),
-        new("proefbank", "Proefbank", "", Fase: 7, Beschikbaar: false),
+        new("aistudio", "AI Studio", "", Fase: 6, Beschikbaar: false),
+        new("proefbank", "Proefbank", "", Fase: 8, Beschikbaar: false),
     ];
 
     /// <summary>Zoekt een onderdeel op sleutel, ook in submenu's.</summary>
