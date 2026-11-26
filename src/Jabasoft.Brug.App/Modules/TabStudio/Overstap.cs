@@ -21,7 +21,12 @@ public static class Overstap
     private static readonly (string Oud, string Nieuw)[] Mappen = [("jobs", "taken"), ("leerdata", "leerdata"), ("modellen", "modellen")];
 
     private static readonly SemaphoreSlim Slot = new(1, 1);
+    private static readonly TimeSpan WachtNaFout = TimeSpan.FromMinutes(1);
     private static bool _klaar;
+
+    // Na een mislukte poging niet bij elke peilronde van een scherm opnieuw: een minuut lang dezelfde melding.
+    private static string? _fout;
+    private static DateTime _foutOp;
 
     /// <summary>Doet de overstap als die nog niet gedaan is. Null = klaar (nu of eerder), anders wat er misging.</summary>
     public static async Task<string?> ZorgVoorAsync(IProgress<string>? melding = null)
@@ -37,6 +42,11 @@ public static class Overstap
             if (_klaar)
             {
                 return null;
+            }
+
+            if (_fout is not null && DateTime.UtcNow - _foutOp < WachtNaFout)
+            {
+                return _fout;
             }
 
             if (!BrugDatabase.Beschikbaar)
@@ -61,12 +71,15 @@ public static class Overstap
             App.AppLog.Schrijf("tabstudio", $"Overstap klaar: {toelichting}");
 
             _klaar = true;
+            _fout = null;
             return null;
         }
         catch (Exception fout)
         {
             App.AppLog.Schrijf("tabstudio", $"Overstap mislukt: {fout.Message}");
-            return $"TabStudio kon niet worden overgezet: {fout.Message}";
+            _fout = $"TabStudio kon niet worden overgezet: {fout.Message}";
+            _foutOp = DateTime.UtcNow;
+            return _fout;
         }
         finally
         {
@@ -151,6 +164,8 @@ public static class Overstap
             }
         }
 
+        // De oude database heeft een andere sortering (SQL_Latin1_General_CP1_CI_AS) dan JabasoftBrug
+        // (Latin1_General_CI_AS): tekst uit de twee vergelijken mag alleen met COLLATE erbij. Invoegen gaat vanzelf goed.
         const string Oud = $"[{OudeDatabase}].dbo";
         (string Naam, string Sql)[] tabellen =
         [
@@ -161,12 +176,12 @@ public static class Overstap
             ("leernoten", $"""
                 INSERT INTO tabstudio.LeerNoten (Id, VideoId, Tijd, Midi, Snaar, Fret, CreatedAtUtc, UpdatedAtUtc)
                 SELECT n.Id, n.VideoId, n.Tijd, n.Midi, n.Snaar, n.Fret, n.CreatedAtUtc, n.UpdatedAtUtc FROM {Oud}.LeerNoten n
-                WHERE EXISTS (SELECT 1 FROM tabstudio.LeerVideos v WHERE v.VideoId = n.VideoId)
+                WHERE EXISTS (SELECT 1 FROM tabstudio.LeerVideos v WHERE v.VideoId = n.VideoId COLLATE DATABASE_DEFAULT)
                 """),
             ("meetstukken", $"""
                 INSERT INTO tabstudio.Meetstukken (VideoId, CreatedAtUtc, UpdatedAtUtc)
                 SELECT m.VideoId, m.CreatedAtUtc, m.UpdatedAtUtc FROM {Oud}.Meetstukken m
-                WHERE EXISTS (SELECT 1 FROM tabstudio.LeerVideos v WHERE v.VideoId = m.VideoId)
+                WHERE EXISTS (SELECT 1 FROM tabstudio.LeerVideos v WHERE v.VideoId = m.VideoId COLLATE DATABASE_DEFAULT)
                 """),
             ("meetruns", $"""
                 INSERT INTO tabstudio.MeetRuns (Id, Label, AantalSongs, AantalLeerNoten, AantalStukken, CreatedAtUtc, UpdatedAtUtc)
@@ -180,17 +195,17 @@ public static class Overstap
             ("correcties", $"""
                 INSERT INTO tabstudio.Correcties (Id, JobId, Tijd, Midi, VoorgesteldeSnaar, VoorgesteldeFret, GekozenSnaar, GekozenFret, CreatedAtUtc, UpdatedAtUtc)
                 SELECT c.Id, c.JobId, c.Tijd, c.Midi, c.VoorgesteldeSnaar, c.VoorgesteldeFret, c.GekozenSnaar, c.GekozenFret, c.CreatedAtUtc, c.UpdatedAtUtc
-                FROM {Oud}.Correcties c WHERE EXISTS (SELECT 1 FROM tabstudio.Taken t WHERE t.JobId = c.JobId)
+                FROM {Oud}.Correcties c WHERE EXISTS (SELECT 1 FROM tabstudio.Taken t WHERE t.JobId = c.JobId COLLATE DATABASE_DEFAULT)
                 """),
             ("extra noten", $"""
                 INSERT INTO tabstudio.ExtraNoten (Id, JobId, Tijd, MelodieMidi, Midi, Snaar, Fret, CreatedAtUtc, UpdatedAtUtc)
                 SELECT e.Id, e.JobId, e.Tijd, e.MelodieMidi, e.Midi, e.Snaar, e.Fret, e.CreatedAtUtc, e.UpdatedAtUtc
-                FROM {Oud}.ExtraNoten e WHERE EXISTS (SELECT 1 FROM tabstudio.Taken t WHERE t.JobId = e.JobId)
+                FROM {Oud}.ExtraNoten e WHERE EXISTS (SELECT 1 FROM tabstudio.Taken t WHERE t.JobId = e.JobId COLLATE DATABASE_DEFAULT)
                 """),
             ("weggehaalde noten", $"""
                 INSERT INTO tabstudio.VerwijderdeNoten (Id, JobId, Tijd, Midi, CreatedAtUtc, UpdatedAtUtc)
                 SELECT w.Id, w.JobId, w.Tijd, w.Midi, w.CreatedAtUtc, w.UpdatedAtUtc
-                FROM {Oud}.VerwijderdeNoten w WHERE EXISTS (SELECT 1 FROM tabstudio.Taken t WHERE t.JobId = w.JobId)
+                FROM {Oud}.VerwijderdeNoten w WHERE EXISTS (SELECT 1 FROM tabstudio.Taken t WHERE t.JobId = w.JobId COLLATE DATABASE_DEFAULT)
                 """),
         ];
 
