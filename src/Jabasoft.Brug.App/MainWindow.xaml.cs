@@ -101,6 +101,7 @@ public sealed partial class MainWindow : Window
         "tabstudio.referenties" => new Modules.TabStudio.Leerdata(referenties: true),
         "tabstudio.meting" => new Modules.TabStudio.Meting(),
         "aistudio.project" => new Modules.AiStudio.ProjectScherm(),
+        "aistudio.afhankelijkheden" => new Modules.AiStudio.AfhankelijkhedenScherm(),
         "aistudio.zoeken" => new Modules.AiStudio.ZoekScherm(),
         "aistudio.assistent" => new Modules.AiStudio.AssistentScherm(),
         "aistudio.chat" => new Modules.AiStudio.ChatScherm(),
