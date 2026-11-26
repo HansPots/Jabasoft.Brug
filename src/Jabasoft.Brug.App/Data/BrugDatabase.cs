@@ -192,7 +192,48 @@ public static class BrugDatabase
                 UPDATE d SET UpdatedAtUtc = SYSUTCDATETIME() FROM tabstudio.{t.Tabel} d JOIN inserted i ON i.{t.Sleutel} = d.{t.Sleutel};
             END
             """)),
+
+        // 4: AI Studio - bewaarde gesprekken (Assistent, Afbeelding, Chat). Een beurt bewaart wat er op het scherm
+        // stond (Tekst) en, als dat anders was, wat er naar het model ging (ModelTekst: met beeldbeschrijving of HTML).
+        // Een melding (fout, toegepast voorstel) staat wel op het scherm maar gaat niet naar het model.
+        """
+        CREATE SCHEMA aistudio;
+        GO
+        CREATE TABLE aistudio.Gesprekken (
+            Id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Gesprekken PRIMARY KEY,
+            Soort        NVARCHAR(20)   NOT NULL CONSTRAINT CK_Gesprekken_Soort CHECK (Soort IN ('project', 'afbeelding', 'chat')),
+            Titel        NVARCHAR(200)  NOT NULL CONSTRAINT DF_Gesprekken_Titel DEFAULT '',
+            Project      NVARCHAR(1000) NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Gesprekken_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Gesprekken_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_Gesprekken_Soort ON aistudio.Gesprekken (Soort, Project);
+
+        CREATE TABLE aistudio.Beurten (
+            Id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Beurten PRIMARY KEY,
+            GesprekId    INT NOT NULL CONSTRAINT FK_Beurten_Gesprekken REFERENCES aistudio.Gesprekken (Id) ON DELETE CASCADE,
+            Volgnummer   INT NOT NULL,
+            Rol          NVARCHAR(20)  NOT NULL CONSTRAINT CK_Beurten_Rol CHECK (Rol IN ('user', 'assistant', 'melding')),
+            Tekst        NVARCHAR(MAX) NOT NULL,
+            ModelTekst   NVARCHAR(MAX) NULL,
+            Model        NVARCHAR(200) NULL,
+            Tokens       INT NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Beurten_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Beurten_Updated DEFAULT SYSUTCDATETIME());
+        CREATE UNIQUE INDEX UX_Beurten_Volgorde ON aistudio.Beurten (GesprekId, Volgnummer);
+        GO
+        """ + "\n" + Triggers("aistudio", ("Gesprekken", "Id"), ("Beurten", "Id")),
     ];
+
+    /// <summary>Per tabel een trigger die UpdatedAtUtc bijhoudt bij elke wijziging, als losse batches (GO ertussen).</summary>
+    private static string Triggers(string schema, params (string Tabel, string Sleutel)[] tabellen) =>
+        string.Join("\nGO\n", tabellen.Select(t => $"""
+            CREATE TRIGGER {schema}.TR_{t.Tabel}_UpdatedAtUtc ON {schema}.{t.Tabel} AFTER UPDATE AS
+            BEGIN
+                SET NOCOUNT ON;
+                IF UPDATE(UpdatedAtUtc) RETURN;
+                UPDATE d SET UpdatedAtUtc = SYSUTCDATETIME() FROM {schema}.{t.Tabel} d JOIN inserted i ON i.{t.Sleutel} = d.{t.Sleutel};
+            END
+            """));
 
     /// <summary>Zelf ingestelde kwaliteit per model en eigen favorieten (model, onderdeel).</summary>
     public static async Task<(Dictionary<string, int> Sterren, HashSet<(string Naam, string Onderdeel)> Favorieten)> SterrenAsync()

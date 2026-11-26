@@ -93,6 +93,8 @@ public sealed partial class MainWindow : Window
         "tabstudio.meting" => new Modules.TabStudio.Meting(),
         "aistudio.project" => new Modules.AiStudio.ProjectScherm(),
         "aistudio.zoeken" => new Modules.AiStudio.ZoekScherm(),
+        "aistudio.assistent" => new Modules.AiStudio.AssistentScherm(),
+        "aistudio.chat" => new Modules.AiStudio.ChatScherm(),
         _ => new LegePagina(onderdeel),
     };
 
