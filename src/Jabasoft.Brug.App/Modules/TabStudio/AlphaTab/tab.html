@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  /* Licht "papier", zoals echte bladmuziek - net als Monaco in CodeEditor
+     is dit het papier waar de tab op staat, met bewust een eigen kleur los
+     van het LCARS-thema eromheen. AlphaTab's standaardkleuren (zwarte
+     notenbalk, grijze lijnen) zijn ontworpen voor een lichte achtergrond;
+     op de eerdere donkere achtergrond was het vrijwel onleesbaar. */
+  html, body { margin: 0; padding: 0; background: #f4f1ea; height: 100%; overflow: hidden; }
+  #tab { width: 100%; height: 100%; overflow: auto; }
+
+  /* Afspeelcursor - zonder deze regels bestaan de cursor-div's wel (zie
+     alphatab.net/docs/guides/styling-player) maar zijn ze onzichtbaar:
+     geen achtergrondkleur en geen breedte. Dat was de reden dat de cursor
+     leek te "ontbreken" terwijl de tijd-updates prima aankwamen. */
+  .at-cursor-bar { background: rgba(181, 71, 46, 0.12); }
+  .at-cursor-beat { background: rgba(181, 71, 46, 0.85); width: 3px; }
+
+  /* Correctiepaneel: verschijnt onderin na het klikken op een noot, met
+     knoppen voor elke speelbare snaar/fret-combinatie van diezelfde
+     toonhoogte. De huidige keuze staat met een * ervoor. */
+  #correctiepaneel { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 999; max-height: 55%; overflow-y: auto; background: #2a241c; color: #f4f1ea; font: 13px sans-serif; padding: 8px; }
+  #correctiepaneel .titel { margin: 6px 0 4px; font-weight: bold; }
+  #correctiepaneel .titel:first-child { margin-top: 0; }
+  #correctiepaneel button { margin: 2px 4px 2px 0; padding: 4px 8px; font: 12px sans-serif; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="tab"></div>
+<div id="correctiepaneel"></div>
+<script type="module">
+  import * as alphaTab from './alphaTab.min.mjs';
+
+  // Geen expliciete fontDirectory nodig: alphaTab vindt de Bravura-lettertypebestanden
+  // vanzelf naast alphaTab.min.mjs (zie de map font/ hiernaast).
+  //
+  // Geen eigen kleuren op settings.display.resources: die verwachten
+  // alphaTab.model.Color-objecten, geen CSS-hexstrings - een kale string
+  // liet de renderer crashen ("unsupported format for color"). De
+  // standaardkleuren van alphaTab blijven voorlopig gewoon staan; de
+  // donkere achtergrond komt al van de pagina zelf (zie de CSS hierboven).
+  const settings = new alphaTab.Settings();
+  settings.core.includeNoteBounds = true; // nodig voor noteMouseDown (klikken op een noot, zie editor hieronder)
+
+  // Extern aangestuurd: TabStudio.App speelt de audio zelf af (zeven
+  // synchrone stems, zie Afspelen.xaml.cs) - alphaTab hoeft dus geen eigen
+  // geluid te maken, alleen de cursor te bewegen op basis van de tijd die
+  // wij doorgeven. Zie alphatab.net/docs/guides/audio-video-sync.
+  settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
+  settings.player.enableCursor = true;
+  settings.player.enableAnimatedBeatCursor = true;
+
+  const element = document.getElementById('tab');
+  const api = new alphaTab.AlphaTabApi(element, settings);
+
+  let duurMs = 0;
+
+  // ONZE snaarvolgorde (laag naar hoog) - zelfde als STEMMING in
+  // notes_to_tab.py. Gebruikt om voor een toonhoogte alle speelbare
+  // snaar/fret-alternatieven te berekenen in de editor hieronder.
+  const OPEN_MIDI = [40, 45, 50, 55, 59, 64];
+  const MAX_FRET = 20;
+
+  // Context van het huidige nummer, gezet in laadTex():
+  // - kolommen: per kolom de ORIGINELE starttijd en de fret per snaar;
+  // - beatMap: per maat, per beat in die maat, de index van de kolom (of null
+  //   voor een rust). Zo vinden we een aangeklikte AlphaTab-noot terug - op tijd
+  //   kan dat niet meer, want AlphaTab rekent met het geschreven tempo en niet
+  //   met de sync-punten naar de audio;
+  // - extras: de handmatig toegevoegde noten (voor de "verwijderen"-knop).
+  let kolommen = [];
+  let beatMap = [];
+  let extras = [];
+
+  const handler = {
+    get backingTrackDuration() { return duurMs; },
+    get playbackRate() { return 1; },
+    set playbackRate(_v) { },
+    get masterVolume() { return 1; },
+    set masterVolume(_v) { },
+    // TabStudio.App bedient de audio zelf (StartButton/Slider in
+    // Afspelen.xaml), dus deze drie hoeven niets te doen - alphaTab roept
+    // ze alleen aan als iemand ZIJN EIGEN transportknoppen zou gebruiken,
+    // en die zijn er hier niet.
+    seekTo(_timeMs) { },
+    play() { },
+    pause() { },
+  };
+  api.player.output.handler = handler;
+
+  function post(bericht) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(bericht);
+    }
+  }
+
+  api.renderStarted.on(() => post({ type: 'rendering' }));
+  api.renderFinished.on(() => post({ type: 'ready' }));
+  api.error.on((e) => post({ type: 'error', value: String(e) }));
+  window.addEventListener('error', (e) => post({ type: 'error', value: 'WINDOW-FOUT: ' + e.message }));
+  window.addEventListener('unhandledrejection', (e) => post({ type: 'error', value: 'PROMISE-FOUT: ' + e.reason }));
+
+  // Zoekt de kolom bij een geklikte noot via de beat-map (maat + positie in die maat).
+  function vindKolom(note) {
+    const maat = note.beat.voice.bar.masterBar.index;
+    const beatIndex = note.beat.voice.beats.indexOf(note.beat);
+    const rij = beatMap[maat];
+    const kolomIndex = rij ? rij[beatIndex] : null;
+    return kolomIndex != null ? kolommen[kolomIndex] : null;
+  }
+
+  function verbergCorrectiepaneel() {
+    const paneel = document.getElementById('correctiepaneel');
+    paneel.style.display = 'none';
+    paneel.innerHTML = '';
+  }
+
+  // Intervallen die we als tweede stem van een dubbelgreep aanbieden (halve tonen t.o.v. de aangeklikte noot).
+  const TWEEDE_NOOT_INTERVALLEN = [
+    [-12, 'octaaf'], [-9, 'gr. sext'], [-8, 'kl. sext'], [-7, 'kwint'], [-5, 'kwart'], [-4, 'gr. terts'], [-3, 'kl. terts'],
+    [3, 'kl. terts'], [4, 'gr. terts'], [5, 'kwart'], [7, 'kwint'], [8, 'kl. sext'], [9, 'gr. sext'], [12, 'octaaf'],
+  ];
+
+  // Beste plek voor de tweede noot: een andere snaar, binnen handbereik van de aangeklikte noot, bij voorkeur een aangrenzende snaar.
+  function bestePositie(midi2, melSnaar, melFret) {
+    let beste = null;
+    let besteScore = Infinity;
+    for (let s = 0; s < OPEN_MIDI.length; s++) {
+      const f = midi2 - OPEN_MIDI[s];
+      if (s === melSnaar || f < 0 || f > MAX_FRET) {
+        continue;
+      }
+      const span = (f === 0 || melFret === 0) ? 2 : Math.abs(f - melFret);
+      if (span > 5) {
+        continue;
+      }
+      const score = span + 0.3 * Math.abs(s - melSnaar);
+      if (score < besteScore) {
+        beste = { snaar: s, fret: f };
+        besteScore = score;
+      }
+    }
+    return beste;
+  }
+
+  function voegTitelToe(paneel, tekst) {
+    const titel = document.createElement('div');
+    titel.className = 'titel';
+    titel.textContent = tekst;
+    paneel.appendChild(titel);
+  }
+
+  function voegKnopToe(paneel, tekst, actie, uitgeschakeld) {
+    const knop = document.createElement('button');
+    knop.textContent = tekst;
+    knop.disabled = !!uitgeschakeld;
+    knop.onclick = () => {
+      actie();
+      verbergCorrectiepaneel();
+    };
+    paneel.appendChild(knop);
+  }
+
+  function toonCorrectiepaneel(kolom, note) {
+    const paneel = document.getElementById('correctiepaneel');
+    paneel.innerHTML = '';
+
+    const tijd = kolom.tijd;
+    const midi = note.realValue;
+    const huidigeSnaar = note.string - 1; // AlphaTab: 1=lage E...6=hoge e, net als onze STEMMING maar 1-based
+    const huidigeFret = note.fret;
+
+    // 1. Andere snaar/fret voor deze noot
+    voegTitelToe(paneel, 'Andere snaar/fret voor deze noot:');
+    for (let snaar = 0; snaar < OPEN_MIDI.length; snaar++) {
+      const fret = midi - OPEN_MIDI[snaar];
+      if (fret < 0 || fret > MAX_FRET) {
+        continue;
+      }
+      const huidig = snaar === huidigeSnaar && fret === huidigeFret;
+      voegKnopToe(paneel, (huidig ? '* ' : '') + 'snaar ' + (snaar + 1) + ' / fret ' + fret, () => post({
+        type: 'correctie',
+        tijd, midi,
+        voorgestelde_snaar: huidigeSnaar, voorgestelde_fret: huidigeFret,
+        gekozen_snaar: snaar, gekozen_fret: fret,
+      }), huidig);
+    }
+
+    // 2. Tweede noot toevoegen (dubbelgreep)
+    voegTitelToe(paneel, kolom.mogelijk_akkoord
+      ? 'Tweede noot erbij (dubbelgreep) - de detectie was hier onzeker, dus mogelijk mist er een noot:'
+      : 'Tweede noot erbij (dubbelgreep):');
+    for (const [interval, naam] of TWEEDE_NOOT_INTERVALLEN) {
+      const midi2 = midi + interval;
+      const positie = bestePositie(midi2, huidigeSnaar, huidigeFret);
+      if (!positie) {
+        continue;
+      }
+      voegKnopToe(paneel, (interval > 0 ? '\u2191 ' : '\u2193 ') + naam + ': snaar ' + (positie.snaar + 1) + ' / fret ' + positie.fret, () => post({
+        type: 'extra_toevoegen',
+        tijd, melodie_midi: midi, midi: midi2, snaar: positie.snaar, fret: positie.fret,
+      }));
+    }
+
+    // 3. Een noot weghalen (een handmatig toegevoegde, of een verkeerd gehoorde/gelezen noot)
+    if (extras.some((e) => Math.abs(e.tijd - tijd) < 0.011 && e.midi === midi)) {
+      voegTitelToe(paneel, 'Deze noot hoort er niet:');
+      voegKnopToe(paneel, 'Verwijder deze noot', () => post({ type: 'extra_verwijderen', tijd, midi }));
+    }
+
+    const sluiten = document.createElement('button');
+    sluiten.textContent = 'Annuleren';
+    sluiten.onclick = verbergCorrectiepaneel;
+    paneel.appendChild(sluiten);
+
+    paneel.style.display = 'block';
+  }
+
+  // Kleurt de cijfers/noten van kolommen waarvan de detectie onzeker was (mogelijk een
+  // dubbelgreep met een gemiste tweede stem) oranje, zodat je ziet waar je moet kijken.
+  // Gebeurt na het inlezen van de score (de context staat dan al klaar), voor het tekenen.
+  const ONZEKER_KLEUR = new alphaTab.model.Color(224, 112, 0, 255);
+  api.scoreLoaded.on((score) => {
+    const staff = score.tracks[0].staves[0];
+    staff.bars.forEach((bar, maat) => {
+      bar.voices[0].beats.forEach((beat, beatIndex) => {
+        const rij = beatMap[maat];
+        const kolomIndex = rij ? rij[beatIndex] : null;
+        if (kolomIndex == null || !kolommen[kolomIndex] || !kolommen[kolomIndex].mogelijk_akkoord) {
+          return;
+        }
+        for (const noot of beat.notes) {
+          noot.style = new alphaTab.model.NoteStyle();
+          noot.style.colors.set(alphaTab.model.NoteSubElement.GuitarTabFretNumber, ONZEKER_KLEUR);
+          noot.style.colors.set(alphaTab.model.NoteSubElement.StandardNotationNoteHead, ONZEKER_KLEUR);
+        }
+      });
+    });
+  });
+
+  api.noteMouseDown.on((note) => {
+    const kolom = vindKolom(note);
+    if (kolom) {
+      toonCorrectiepaneel(kolom, note);
+    }
+  });
+
+  // Aangeroepen vanuit C# (AlphaTabViewer.xaml.cs) via ExecuteScriptAsync.
+  window.tabStudio = {
+    laadTex(tex, duurInMs, contextJson) {
+      duurMs = duurInMs || 0;
+      const context = contextJson ? JSON.parse(contextJson) : {};
+      kolommen = context.kolommen || [];
+      beatMap = context.beat_kolommen || [];
+      extras = context.extra_noten || [];
+      verbergCorrectiepaneel();
+      api.tex(tex);
+    },
+    zetPositie(ms) {
+      api.player.output.updatePosition(ms);
+    },
+    // AlphaTab moet ZELF weten dat het "speelt" om zijn cursor te laten
+    // bewegen - updatePosition alleen verschuift 'm niet. De echte audio
+    // blijft van TabStudio.App zelf komen (de handler hierboven doet
+    // niets); dit zet alleen AlphaTab's interne animatiestatus aan/uit.
+    speel() {
+      api.play();
+    },
+    pauzeer() {
+      api.pause();
+    },
+  };
+
+  post({ type: 'loaded' });
+</script>
+</body>
+</html>

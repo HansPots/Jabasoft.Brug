@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Jabasoft.Brug.App.Data;
 using Jabasoft.Brug.App.Diensten;
 using Jabasoft.Brug.App.Layout;
+using Jabasoft.Brug.App.Modules.ImageFunn;
 
 namespace Jabasoft.Brug.App.Modules.TabStudio;
 
@@ -47,7 +48,133 @@ public static class Tabservice
 
     public static string CookieBrowser => Layout.Voorkeuren.Lees(VoorkeurCookies, "");
 
-    // ---------------------------------------------------------------- aanroepen
+    // ---------------------------------------------------------------- aanroepen: taken
+
+    /// <summary>Start een nieuwe tab van een YouTube-link of een bestand; geeft de job-id.</summary>
+    public static Task<string> StartTaakAsync(string bron) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.PostAsJsonAsync("/jobs", new { bron }).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(await LeesAsync(antwoord).ConfigureAwait(false));
+        return doc.RootElement.GetProperty("job_id").GetString() ?? throw new TabserviceFout("De tabservice gaf geen job-id terug.");
+    });
+
+    public static Task<TaakStatus> StatusAsync(string jobId) =>
+        MetServiceAsync(http => KrijgAsync<TaakStatus>(http, $"/jobs/{Uri.EscapeDataString(jobId)}"));
+
+    /// <summary>De bibliotheek, nieuwste eerst.</summary>
+    public static Task<List<TaakSamenvatting>> TakenAsync() =>
+        MetServiceAsync(http => KrijgAsync<List<TaakSamenvatting>>(http, "/jobs"));
+
+    /// <summary>Het pad van de originele video (bij een YouTube-link de eerste keer opgehaald, tot 1080p), of null.</summary>
+    public static Task<string?> VideoPadAsync(string jobId) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.PostAsync($"/jobs/{Uri.EscapeDataString(jobId)}/video", null).ConfigureAwait(false);
+        if (antwoord.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(await LeesAsync(antwoord).ConfigureAwait(false));
+        return doc.RootElement.TryGetProperty("pad", out var pad) ? pad.GetString() : null;
+    }, TimeSpan.FromMinutes(10));
+
+    public static Task<TaakStatus> CorrigeerAsync(string jobId, Correctie c) => StuurAsync<TaakStatus>("/correcties", new
+    {
+        job_id = jobId, tijd = c.Tijd, midi = c.Midi,
+        voorgestelde_snaar = c.VoorgesteldeSnaar, voorgestelde_fret = c.VoorgesteldeFret,
+        gekozen_snaar = c.GekozenSnaar, gekozen_fret = c.GekozenFret,
+    });
+
+    public static Task<TaakStatus> NootErbijAsync(string jobId, NootErbij n) => StuurAsync<TaakStatus>("/extra-noten", new
+    {
+        job_id = jobId, tijd = n.Tijd, melodie_midi = n.MelodieMidi, midi = n.Midi, snaar = n.Snaar, fret = n.Fret,
+    });
+
+    public static Task<TaakStatus> NootWegAsync(string jobId, NootWeg n) =>
+        StuurAsync<TaakStatus>("/extra-noten/verwijder", new { job_id = jobId, tijd = n.Tijd, midi = n.Midi });
+
+    /// <summary>Een eigen opname als volledig nagekeken markeren (dan wordt hij leerdata), of dat terugdraaien.</summary>
+    public static Task<TaakStatus> ZetNagekekenAsync(string jobId, bool nagekeken) =>
+        StuurAsync<TaakStatus>($"/jobs/{Uri.EscapeDataString(jobId)}/nagekeken", new { nagekeken });
+
+    // ---------------------------------------------------------------- aanroepen: hulp
+
+    private static bool _draait;
+
+    /// <summary>
+    /// Voert een aanroep uit; de eerste keer (en na een verbroken verbinding) eerst <see cref="ZorgDatHijDraaitAsync"/>.
+    /// Een fout van de service komt terug als <see cref="TabserviceFout"/> met zijn eigen melding.
+    /// </summary>
+    private static async Task<T> MetServiceAsync<T>(Func<HttpClient, Task<T>> actie, TimeSpan? wachttijd = null)
+    {
+        using var http = new HttpClient { BaseAddress = new Uri(Adres), Timeout = wachttijd ?? TimeSpan.FromMinutes(2) };
+        if (!_draait)
+        {
+            await StartOfMeldAsync().ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await actie(http).ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            // Service weg (gestopt, of een andere service op de poort): opnieuw starten en één keer opnieuw proberen.
+            _draait = false;
+            await StartOfMeldAsync().ConfigureAwait(false);
+            return await actie(http).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task StartOfMeldAsync()
+    {
+        if (await ZorgDatHijDraaitAsync().ConfigureAwait(false) is { } fout)
+        {
+            throw new TabserviceFout(fout);
+        }
+
+        _draait = true;
+    }
+
+    private static Task<T> KrijgAsync<T>(HttpClient http, string pad) => Task.Run(async () =>
+    {
+        using var antwoord = await http.GetAsync(pad).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<T>(await LeesAsync(antwoord).ConfigureAwait(false))
+               ?? throw new TabserviceFout($"De tabservice gaf een leeg antwoord op {pad}.");
+    });
+
+    private static Task<T> StuurAsync<T>(string pad, object inhoud) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.PostAsJsonAsync(pad, inhoud).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<T>(await LeesAsync(antwoord).ConfigureAwait(false))
+               ?? throw new TabserviceFout($"De tabservice gaf een leeg antwoord op {pad}.");
+    });
+
+    /// <summary>De tekst van een antwoord, of een <see cref="TabserviceFout"/> met de melding van de service (FastAPI: "detail").</summary>
+    private static async Task<string> LeesAsync(HttpResponseMessage antwoord)
+    {
+        var tekst = await antwoord.Content.ReadAsStringAsync().ConfigureAwait(false);
+        if (antwoord.IsSuccessStatusCode)
+        {
+            return tekst;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(tekst);
+            if (doc.RootElement.TryGetProperty("detail", out var detail))
+            {
+                throw new TabserviceFout(detail.ValueKind == JsonValueKind.String ? detail.GetString()! : detail.ToString());
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        throw new TabserviceFout($"De tabservice gaf {(int)antwoord.StatusCode}: {Onderdelen.Kort(tekst, 200)}");
+    }
+
+    // ---------------------------------------------------------------- aanroepen: instellingen
 
     /// <summary>Of de service antwoordt, en met welke instellingen; null als hij niet draait.</summary>
     public static async Task<TabServiceGezondheid?> GezondheidAsync()
@@ -99,6 +226,7 @@ public static class Tabservice
         await StartSlot.WaitAsync().ConfigureAwait(false);
         try
         {
+            _draait = false;
             await StopPoortAsync().ConfigureAwait(false);
         }
         finally
@@ -280,3 +408,6 @@ public sealed class TabServiceGezondheid
     [JsonPropertyName("cookies")] public string Cookies { get; set; } = "";
     [JsonPropertyName("versie")] public long Versie { get; set; }
 }
+
+/// <summary>Een fout van de tabservice, met een tekst die zo op het scherm kan.</summary>
+public sealed class TabserviceFout(string melding) : Exception(melding);

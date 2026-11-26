@@ -25,7 +25,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
 
-    <Version>2.0.0.58</Version>
+    <Version>2.0.0.59</Version>
     <Product>Jabasoft.Brug</Product>
   </PropertyGroup>
 
@@ -39,6 +39,8 @@
 
   <ItemGroup>
     <Content Include="Afbeeldingen\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- AlphaTab (MIT, alphatab.net) voor de TabSpeler van TabStudio: in een WebView2, via een virtuele host. -->
+    <Content Include="Modules\TabStudio\AlphaTab\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
