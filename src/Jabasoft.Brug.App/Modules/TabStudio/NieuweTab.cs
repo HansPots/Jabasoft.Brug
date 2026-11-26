@@ -18,6 +18,7 @@ public sealed class NieuweTab : UserControl
     private static readonly TimeSpan PeilInterval = TimeSpan.FromSeconds(1.5);
 
     private readonly TextBox _bron = new() { Header = "YouTube-link of bestand", PlaceholderText = "https://www.youtube.com/watch?v=… of D:\\Muziek\\opname.wav" };
+    private readonly ComboBox _stemming = Onderdelen.Keuze("Stemming van de opname", Stemmingen.Alle, "0");
     private readonly Button _kies;
     private readonly Button _start;
     private readonly ProgressBar _bezig = new() { IsIndeterminate = true, Foreground = Bouw.Kleur("AccentBrush"), Visibility = Visibility.Collapsed };
@@ -49,7 +50,8 @@ public sealed class NieuweTab : UserControl
         ScrollViewer.SetHorizontalScrollBarVisibility(_tab, ScrollBarVisibility.Auto);
         ScrollViewer.SetVerticalScrollBarVisibility(_tab, ScrollBarVisibility.Auto);
 
-        var bron = Bouw.Paneel("Bron", new StackPanel { Spacing = 14, Children = { _bron, Onderdelen.Knoppen(_kies, _start), _bezig, _status } });
+        ToolTipService.SetToolTip(_stemming, "Speelt de gitaar in de opname lager gestemd, kies dat hier: dan kloppen de frets in de tab met wat je in die stemming speelt.");
+        var bron = Bouw.Paneel("Bron", new StackPanel { Spacing = 14, Children = { _bron, _stemming, Onderdelen.Knoppen(_kies, _start), _bezig, _status } });
         var tab = Bouw.Paneel("Tab", new StackPanel { Spacing = 12, Children = { _tab, Onderdelen.Knoppen(_afspelen) } });
 
         Content = new ScrollViewer
@@ -109,7 +111,7 @@ public sealed class NieuweTab : UserControl
             }
 
             await Videokaartdeling.TabBegintAsync();
-            var jobId = await Tabservice.StartTaakAsync(bron);
+            var jobId = await Tabservice.StartTaakAsync(bron, int.Parse(Onderdelen.Gekozen(_stemming), System.Globalization.CultureInfo.InvariantCulture));
             App.AppLog.Schrijf("tabstudio", $"Nieuwe tab gestart: {Onderdelen.Kort(bron, 80)}");
             while (true)
             {

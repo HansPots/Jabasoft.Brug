@@ -81,6 +81,8 @@ public static class BrugDatabase
             Bron         NVARCHAR(800)  NOT NULL,
             Status       NVARCHAR(20)   NOT NULL CONSTRAINT DF_Taken_Status DEFAULT 'wachtend'
                          CONSTRAINT CK_Taken_Status CHECK (Status IN ('wachtend', 'bezig', 'klaar', 'mislukt')),
+            Stemming     SMALLINT       NOT NULL CONSTRAINT DF_Taken_Stemming DEFAULT 0
+                         CONSTRAINT CK_Taken_Stemming CHECK (Stemming IN (0, -1, -2)),
             Nagekeken    BIT            NOT NULL CONSTRAINT DF_Taken_Nagekeken DEFAULT 0,
             Foutmelding  NVARCHAR(2000) NULL,
             CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Taken_Created DEFAULT SYSUTCDATETIME(),

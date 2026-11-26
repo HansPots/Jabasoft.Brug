@@ -15,6 +15,7 @@ public sealed class Afspelen : UserControl, IOntvangtTekst, IVerversbaar
     private readonly ComboBox _lijst = new() { Header = "Tab", HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Ophalen…" };
     private readonly Button _ververs;
     private readonly Button _nagekeken;
+    private readonly ComboBox _stemming = Onderdelen.Keuze("Stemming", Stemmingen.Alle, "0");
     private readonly TextBlock _status = Bouw.Melding("Ophalen…");
     private readonly TabSpeler _speler = new();
     private List<TaakSamenvatting> _taken = [];
@@ -27,12 +28,17 @@ public sealed class Afspelen : UserControl, IOntvangtTekst, IVerversbaar
         _nagekeken = Bouw.Knop("Volledig nagekeken", async (_, _) => await WisselNagekekenAsync());
         _nagekeken.Visibility = Visibility.Collapsed;
         _lijst.SelectionChanged += async (_, _) => await GekozenAsync();
+        _stemming.MinWidth = 240;
+        _stemming.Visibility = Visibility.Collapsed;
+        _stemming.SelectionChanged += async (_, _) => await StemmingGekozenAsync();
+        ToolTipService.SetToolTip(_stemming, "De stemming van de opname. Een andere keuze bouwt de tab opnieuw op uit dezelfde gehoorde noten; "
+                                             + "verbeteringen die je eerder maakte, horen bij de oude stemming en vervallen dan.");
         _speler.Verbeterd += _ => _status.Text = "Verbetering opgeslagen.";
 
         var kop = new Grid { ColumnSpacing = 12 };
         kop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         kop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var knoppen = Onderdelen.Knoppen(_nagekeken, _ververs);
+        var knoppen = Onderdelen.Knoppen(_stemming, _nagekeken, _ververs);
         knoppen.VerticalAlignment = VerticalAlignment.Bottom;
         Grid.SetColumn(knoppen, 1);
         kop.Children.Add(_lijst);
@@ -125,6 +131,7 @@ public sealed class Afspelen : UserControl, IOntvangtTekst, IVerversbaar
 
         var taak = Gekozen();
         ToonNagekeken(taak);
+        ToonStemming(taak);
         if (taak is null || _speler.Bron?.Id == taak.JobId)
         {
             return;
@@ -150,6 +157,49 @@ public sealed class Afspelen : UserControl, IOntvangtTekst, IVerversbaar
         catch (Exception fout)
         {
             return $"Mislukt (de reden kon niet opgehaald worden: {fout.Message}).";
+        }
+    }
+
+    private void ToonStemming(TaakSamenvatting? taak)
+    {
+        _vullen = true;
+        _stemming.Visibility = taak is { Status: "klaar" } ? Visibility.Visible : Visibility.Collapsed;
+        Onderdelen.Kies(_stemming, (taak?.Stemming ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _vullen = false;
+    }
+
+    /// <summary>Andere stemming gekozen: de service bouwt de tab opnieuw op, daarna de speler opnieuw laden.</summary>
+    private async Task StemmingGekozenAsync()
+    {
+        if (_vullen || Gekozen() is not { Status: "klaar" } taak)
+        {
+            return;
+        }
+
+        var stemming = int.Parse(Onderdelen.Gekozen(_stemming), System.Globalization.CultureInfo.InvariantCulture);
+        if (stemming == taak.Stemming)
+        {
+            return;
+        }
+
+        _stemming.IsEnabled = false;
+        _status.Text = "Tab opnieuw opbouwen in de nieuwe stemming…";
+        try
+        {
+            var stand = await Tabservice.ZetStemmingAsync(taak.JobId, stemming);
+            taak.Stemming = stand.Stemming;
+            await _speler.ToonAsync(new TaakTabbron(taak.JobId));
+            _status.Text = $"Stemming: {Stemmingen.Alle.First(s => s.Tag == stemming.ToString(System.Globalization.CultureInfo.InvariantCulture)).Naam}.";
+            App.AppLog.Schrijf("tabstudio", $"{taak.Titel}: stemming {stemming}");
+        }
+        catch (Exception fout)
+        {
+            _status.Text = $"Stemming wijzigen mislukt: {fout.Message}";
+            ToonStemming(taak);
+        }
+        finally
+        {
+            _stemming.IsEnabled = true;
         }
     }
 

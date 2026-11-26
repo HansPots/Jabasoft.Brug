@@ -4,6 +4,17 @@ namespace Jabasoft.Brug.App.Modules.TabStudio;
 
 // Wat de tabservice (TabStudio.Audio\service.py) teruggeeft over taken; de veldnamen volgen de JSON van de service.
 
+/// <summary>De stemmingen die TabStudio kent: halve tonen t.o.v. standaard (zoals notes_to_tab.STEMMINGEN), met hun naam.</summary>
+public static class Stemmingen
+{
+    public static readonly (string Tag, string Naam)[] Alle =
+    [
+        ("0", "Standaard (E A D G B E)"),
+        ("-1", "Eb - een halve toon lager"),
+        ("-2", "D - een hele toon lager"),
+    ];
+}
+
 /// <summary>Een taak in de bibliotheek (GET /jobs).</summary>
 public sealed class TaakSamenvatting
 {
@@ -14,6 +25,7 @@ public sealed class TaakSamenvatting
     [JsonPropertyName("status")] public string Status { get; set; } = "";
     [JsonPropertyName("eigen")] public bool Eigen { get; set; }
     [JsonPropertyName("nagekeken")] public bool Nagekeken { get; set; }
+    [JsonPropertyName("stemming")] public int Stemming { get; set; }
 }
 
 /// <summary>De stand van één taak (GET /jobs/{id}), met het resultaat als hij klaar is.</summary>
@@ -27,6 +39,7 @@ public sealed class TaakStatus
     [JsonPropertyName("foutmelding")] public string? Foutmelding { get; set; }
     [JsonPropertyName("eigen")] public bool Eigen { get; set; }
     [JsonPropertyName("nagekeken")] public bool Nagekeken { get; set; }
+    [JsonPropertyName("stemming")] public int Stemming { get; set; }
     [JsonPropertyName("resultaat")] public TabResultaat? Resultaat { get; set; }
 
     public bool Klaar => Status == "klaar";

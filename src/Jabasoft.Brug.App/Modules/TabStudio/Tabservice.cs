@@ -51,9 +51,9 @@ public static class Tabservice
     // ---------------------------------------------------------------- aanroepen: taken
 
     /// <summary>Start een nieuwe tab van een YouTube-link of een bestand; geeft de job-id.</summary>
-    public static Task<string> StartTaakAsync(string bron) => MetServiceAsync(async http =>
+    public static Task<string> StartTaakAsync(string bron, int stemming = 0) => MetServiceAsync(async http =>
     {
-        using var antwoord = await http.PostAsJsonAsync("/jobs", new { bron }).ConfigureAwait(false);
+        using var antwoord = await http.PostAsJsonAsync("/jobs", new { bron, stemming }).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(await LeesAsync(antwoord).ConfigureAwait(false));
         return doc.RootElement.GetProperty("job_id").GetString() ?? throw new TabserviceFout("De tabservice gaf geen job-id terug.");
     });
@@ -92,6 +92,10 @@ public static class Tabservice
 
     public static Task<TaakStatus> NootWegAsync(string jobId, NootWeg n) =>
         StuurAsync<TaakStatus>("/extra-noten/verwijder", new { job_id = jobId, tijd = n.Tijd, midi = n.Midi });
+
+    /// <summary>Een andere stemming: de tab wordt opnieuw opgebouwd uit dezelfde gehoorde noten.</summary>
+    public static Task<TaakStatus> ZetStemmingAsync(string jobId, int stemming) =>
+        StuurAsync<TaakStatus>($"/jobs/{Uri.EscapeDataString(jobId)}/stemming", new { stemming });
 
     /// <summary>Een eigen opname als volledig nagekeken markeren (dan wordt hij leerdata), of dat terugdraaien.</summary>
     public static Task<TaakStatus> ZetNagekekenAsync(string jobId, bool nagekeken) =>
