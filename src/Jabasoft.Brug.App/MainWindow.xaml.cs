@@ -90,6 +90,7 @@ public sealed partial class MainWindow : Window
         "tabstudio.afspelen" => new Modules.TabStudio.Afspelen(),
         "tabstudio.leerdata" => new Modules.TabStudio.Leerdata(referenties: false),
         "tabstudio.referenties" => new Modules.TabStudio.Leerdata(referenties: true),
+        "tabstudio.meting" => new Modules.TabStudio.Meting(),
         _ => new LegePagina(onderdeel),
     };
 

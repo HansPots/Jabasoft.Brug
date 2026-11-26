@@ -162,6 +162,42 @@ public static class Tabservice
     public static Task<ModelStatus> ModelAsync() =>
         MetServiceAsync(http => KrijgAsync<ModelStatus>(http, "/model"));
 
+    // ---------------------------------------------------------------- aanroepen: meting
+
+    public static Task<MetingOverzicht> MetingAsync() =>
+        MetServiceAsync(http => KrijgAsync<MetingOverzicht>(http, "/meting"));
+
+    public static Task<Leercurve> LeercurveAsync() =>
+        MetServiceAsync(http => KrijgAsync<Leercurve>(http, "/meting/curve"));
+
+    public static Task<MeetDetails> MeetDetailsAsync(string runId) =>
+        MetServiceAsync(http => KrijgAsync<MeetDetails>(http, $"/meting/{Uri.EscapeDataString(runId)}"));
+
+    /// <summary>Draait één meting (alle methodes, hele testset); duurt seconden tot een paar minuten.</summary>
+    public static Task<MeetRun?> DraaiMetingAsync(string label) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.PostAsJsonAsync("/meting", new { label }).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<MeetRun>(await LeesAsync(antwoord).ConfigureAwait(false));
+    }, TimeSpan.FromMinutes(10));
+
+    /// <summary>Meet alle bewaarde modellen opnieuw (op de achtergrond). False als er al een hermeting loopt.</summary>
+    public static Task<bool> HermeetAlleModellenAsync() => StartAchtergrondAsync("/meting/hermeten");
+
+    /// <summary>Traint elke mijlpaal opnieuw in drie runs en meet ze (op de achtergrond, lang). False als er al iets loopt.</summary>
+    public static Task<bool> HerbouwLeercurveAsync() => StartAchtergrondAsync("/meting/herbouwen");
+
+    private static Task<bool> StartAchtergrondAsync(string pad) => MetServiceAsync(async http =>
+    {
+        using var antwoord = await http.PostAsync(pad, null).ConfigureAwait(false);
+        if (antwoord.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            return false;
+        }
+
+        await LeesAsync(antwoord).ConfigureAwait(false);
+        return true;
+    });
+
     // ---------------------------------------------------------------- aanroepen: hulp
 
     private static bool _draait;
