@@ -44,6 +44,14 @@ public sealed class BeeldOpdracht
     [JsonPropertyName("videomodel")]
     public string Videomodel { get; set; } = "wan";
 
+    /// <summary>Alleen bij A14B via ComfyUI: tussenbeelden (RIFE) maal dit aantal; 1 = geen, 2 = vloeiend (32 per seconde).</summary>
+    [JsonPropertyName("tussenbeelden")]
+    public int Tussenbeelden { get; set; } = 2;
+
+    /// <summary>Alleen bij A14B via ComfyUI in de modus sleutelbeelden: elke scène loopt naar het sleutelbeeld van de volgende.</summary>
+    [JsonPropertyName("naar_volgend")]
+    public bool NaarVolgend { get; set; } = true;
+
     /// <summary>"juggernaut", "realvis", "flux", "zimage" of "fluxdev"; leeg = de standaard van de service. Geldt voor beelden, sleutelbeelden, cast en bijsturen (bijsturen kan niet met FLUX.1-schnell en gaat dan met RealVisXL).</summary>
     [JsonPropertyName("beeldmodel")]
     public string Beeldmodel { get; set; } = string.Empty;

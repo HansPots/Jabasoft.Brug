@@ -78,6 +78,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     private const string ComfyWerkstroom = "wan22_a14b_i2v";
     private const int ComfyFps = 16;
     private string? _comfyTaak;
+    private readonly CheckBox _vloeiend = new() { Content = "Vloeiend (tussenbeelden, 32 per seconde)", IsChecked = true, Visibility = Visibility.Collapsed };
 
     public VideoScherm(bool vanBeeld)
     {
@@ -136,11 +137,13 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
         _stop.IsEnabled = false;
 
+        ToolTipService.SetToolTip(_vloeiend, "Alleen bij A14B: RIFE rekent tussen elk paar beelden een extra beeld uit, zodat de 16 beelden per seconde van A14B er 32 worden. Kost een paar seconden extra.");
+        _model.SelectionChanged += (_, _) => _vloeiend.Visibility = Onderdelen.Gekozen(_model) == ComfyModel ? Visibility.Visible : Visibility.Collapsed;
         var keuzes = Bouw.Kolommen(3, 16);
         Bouw.Zet(keuzes, _model, 0, 0);
         Bouw.Zet(keuzes, _duur, 0, 1);
         Bouw.Zet(keuzes, _formaat, 0, 2);
-        foreach (var deel in new UIElement[] { _omschrijving, _negatief, Onderdelen.Knoppen(_verbeterKnop), keuzes, Onderdelen.Knoppen(_maak, _stop), _voortgang, _status })
+        foreach (var deel in new UIElement[] { _omschrijving, _negatief, Onderdelen.Knoppen(_verbeterKnop), keuzes, _vloeiend, Onderdelen.Knoppen(_maak, _stop), _voortgang, _status })
         {
             opdracht.Children.Add(deel);
         }
@@ -376,6 +379,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
                 ["breedte"] = breedte,
                 ["hoogte"] = hoogte,
                 ["seed"] = seed,
+                ["tussenbeelden"] = _vloeiend.IsChecked == true ? 2 : 1,
             };
             if (negatief.Length > 0)
             {
@@ -402,9 +406,10 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
                 return;
             }
 
-            var resultaat = ZetInGalerij(mp4, prompt, bron, breedte, hoogte, ((int)Math.Round(seconden * ComfyFps) / 4 * 4) + 1, seed);
+            var maal = _vloeiend.IsChecked == true ? 2 : 1;
+            var resultaat = ZetInGalerij(mp4, prompt, bron, breedte, hoogte, (((int)Math.Round(seconden * ComfyFps) / 4 * 4) * maal) + 1, seed);
             await SpeelAsync(resultaat);
-            _status.Text = $"Klaar via ComfyUI (A14B) - seed {seed}.";
+            _status.Text = $"Klaar via ComfyUI (A14B{(maal > 1 ? ", vloeiend" : "")}) - seed {seed}.";
             App.AppLog.Schrijf("imagefunn", "Video via ComfyUI klaar");
             await VerversAsync();
         }

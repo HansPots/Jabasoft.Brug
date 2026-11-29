@@ -53,6 +53,12 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     // A14B via ComfyUI: het animeren per scène gaat via de broker naar ComfyUI (zie comfy_via_broker.py in de service).
     private readonly ComboBox _videomodel = Onderdelen.Keuze("Videomodel",
         [.. Onderdelen.Videomodellen, ("comfy_a14b", "Wan 2.2 A14B via ComfyUI - beste beweging, trager")], "wan");
+
+    /// <summary>Alleen bij A14B: tussenbeelden (RIFE), zodat de film 32 in plaats van 16 beelden per seconde heeft.</summary>
+    private readonly CheckBox _vloeiend = new() { Content = "Vloeiend (32 beelden per seconde)", IsChecked = true, Visibility = Visibility.Collapsed };
+
+    /// <summary>Alleen bij A14B met eigen beeld per scène: elke scène eindigt op het sleutelbeeld van de volgende (begin- en eindbeeld).</summary>
+    private readonly CheckBox _naarVolgend = new() { Content = "Naar volgend sleutelbeeld", IsChecked = true, Visibility = Visibility.Collapsed };
     private readonly ComboBox _consistentie = Onderdelen.Keuze("Personages gelijk houden", [("tekst", "Alleen tekst"), ("eerste", "Zelfde als scène 1"), ("eigen", "Eigen voorbeeldbeeld")], "eerste");
     private readonly ComboBox _gelijkenis = Onderdelen.Keuze("Gelijkenis", [("0.3", "Licht"), ("0.45", "Normaal"), ("0.6", "Sterk")], "0.45");
     private readonly CheckBox _controleer = new() { Content = "Sleutelbeelden eerst laten controleren voor het animeren", IsChecked = true };
@@ -235,6 +241,18 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         Bouw.Zet(instellingen, _overgang, 2, 0);
         Bouw.Zet(instellingen, _beeldmodel, 2, 1);
         Bouw.Zet(instellingen, _videomodel, 3, 0);
+        Bouw.Zet(instellingen, new StackPanel { Children = { _vloeiend, _naarVolgend }, VerticalAlignment = VerticalAlignment.Bottom }, 3, 1);
+        ToolTipService.SetToolTip(_vloeiend, "Alleen bij A14B: RIFE rekent tussenbeelden uit, zodat de film 32 in plaats van 16 beelden per seconde heeft.");
+        ToolTipService.SetToolTip(_naarVolgend, "Alleen bij A14B met eigen beeld per scène: elke scène loopt van zijn eigen sleutelbeeld naar dat van de volgende scène, zodat de scènes op elkaar aansluiten. De laatste scène heeft alleen een beginbeeld.");
+        void ToonA14b()
+        {
+            var a14b = Onderdelen.Gekozen(_videomodel) == "comfy_a14b";
+            _vloeiend.Visibility = a14b ? Visibility.Visible : Visibility.Collapsed;
+            _naarVolgend.Visibility = a14b && Onderdelen.Gekozen(_modus) == "sleutelbeelden" ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        _videomodel.SelectionChanged += (_, _) => ToonA14b();
+        _modus.SelectionChanged += (_, _) => ToonA14b();
         Bouw.Zet(instellingen, _consistentie, 4, 0);
         Bouw.Zet(instellingen, _gelijkenis, 4, 1);
         var links = new StackPanel { Spacing = 16, Children = { instellingen, _stijlTip, _voorbeeldRij, _controleer } };
@@ -719,6 +737,8 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             Breedte = int.Parse(formaat[0], Bouw.Nl),
             Hoogte = int.Parse(formaat[1], Bouw.Nl),
             Videomodel = Onderdelen.Gekozen(_videomodel),
+            Tussenbeelden = _vloeiend.IsChecked == true ? 2 : 1,
+            NaarVolgend = _naarVolgend.IsChecked == true,
             Modus = Onderdelen.Gekozen(_modus),
             Overgang = Onderdelen.Gekozen(_overgang),
             Stijl = StijlVoorService(),
