@@ -70,9 +70,9 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     private string? _lopend;
 
     /// <summary>
-    /// Wan 2.2 A14B via ComfyUI: loopt via de broker (die de videokaart regelt), niet via de beeldservice. Alleen
-    /// vanaf een beeld: het gedownloade A14B-model is beeld-naar-video. Zie Diensten/ComfyApi en het plan
-    /// "ComfyUI via de broker".
+    /// Wan 2.2 A14B via ComfyUI: loopt via de broker (die de videokaart regelt), niet via de beeldservice. Het
+    /// gedownloade A14B-model is beeld-naar-video; bij Tekst naar video tekent de beeldservice daarom eerst een
+    /// beginbeeld bij de omschrijving. Zie Diensten/ComfyApi en het plan "ComfyUI via de broker".
     /// </summary>
     private const string ComfyModel = "comfy_a14b";
     private const string ComfyWerkstroom = "wan22_a14b_i2v";
@@ -117,7 +117,9 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             Height = 130,
         };
         _model = Onderdelen.Keuze("Videomodel",
-            vanBeeld ? [.. Onderdelen.Videomodellen, (ComfyModel, "Wan 2.2 A14B via ComfyUI - beste beweging, trager")] : Onderdelen.Videomodellen,
+            [.. Onderdelen.Videomodellen, (ComfyModel, vanBeeld
+                ? "Wan 2.2 A14B via ComfyUI - beste beweging, trager"
+                : "Wan 2.2 A14B via ComfyUI - eerst een beginbeeld, dan beste beweging, trager")],
             "wan");
         _duur = Onderdelen.Keuze("Duur", Onderdelen.Duren, "97");
         _formaat = Onderdelen.Keuze(vanBeeld ? "Kwaliteit" : "Formaat", vanBeeld ? FormatenBeeld : FormatenTekst, vanBeeld ? "640x480" : "704x480");
@@ -249,9 +251,20 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         }
 
         var formaat = Onderdelen.Gekozen(_formaat).Split('x');
-        if (_vanBeeld && Onderdelen.Gekozen(_model) == ComfyModel)
+        if (Onderdelen.Gekozen(_model) == ComfyModel)
         {
-            await MaakViaComfyAsync(tekst, int.Parse(formaat[0], Bouw.Nl), int.Parse(formaat[1], Bouw.Nl), int.Parse(Onderdelen.Gekozen(_duur), Bouw.Nl));
+            var (b, h) = (int.Parse(formaat[0], Bouw.Nl), int.Parse(formaat[1], Bouw.Nl));
+            var frames = int.Parse(Onderdelen.Gekozen(_duur), Bouw.Nl);
+            if (_vanBeeld)
+            {
+                await MaakViaComfyAsync(tekst, b, h, frames, _bronPad!, true);
+            }
+            else if (await MaakBeginbeeldAsync(tekst, b, h) is { } beginbeeld)
+            {
+                await MaakViaComfyAsync(tekst, b, h, frames, beginbeeld, false);
+                _voorproef.Visibility = Visibility.Collapsed;
+            }
+
             return;
         }
 
@@ -355,7 +368,62 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     /// ComfyUI en stopt hem daarna weer. Hier alleen opdracht geven, volgen en het resultaat in de galerij zetten.
     /// De duur wordt omgerekend: de keuzes zijn beelden bij 24 per seconde (Wan 2.2 5B), A14B maakt er 16 per seconde.
     /// </summary>
-    private async Task MaakViaComfyAsync(string prompt, int breedte, int hoogte, int frames5b)
+    /// <summary>
+    /// Tekst naar video met A14B: eerst tekent de beeldservice een beginbeeld bij de omschrijving (het standaard
+    /// beeldmodel, rond 1 megapixel in de verhouding van het gekozen formaat), dat zolang als voorproef in beeld staat.
+    /// Geeft het pad van het beeld, of null als het mislukte of gestopt werd.
+    /// </summary>
+    private async Task<string?> MaakBeginbeeldAsync(string prompt, int breedte, int hoogte)
+    {
+        var schaal = Math.Sqrt(1024.0 * 1024 / (breedte * hoogte));
+        var (b, h) = ((int)Math.Round(breedte * schaal / 64) * 64, (int)Math.Round(hoogte * schaal / 64) * 64);
+        ZetBezig(true);
+        _status.Text = "Beginbeeld tekenen…";
+        try
+        {
+            _lopend = await Beeldservice.StartAsync(new BeeldOpdracht { Soort = "beeld", Prompt = prompt, Breedte = b, Hoogte = h },
+                new Progress<string>(t => _status.Text = $"Beginbeeld: {t}"));
+            _stop.IsEnabled = true;
+            App.AppLog.Schrijf("imagefunn", $"Tekst naar video via A14B: beginbeeld tekenen ({b}x{h})");
+            while (true)
+            {
+                var stand = await Beeldservice.StatusAsync(_lopend);
+                _status.Text = $"Beginbeeld: {stand.Stap}";
+                _voortgang.Value = stand.Voortgang;
+                if (stand.IsKlaar && stand.Bestand is { } pad)
+                {
+                    if (await Onderdelen.LaadBeeldAsync(pad) is { } beeld)
+                    {
+                        _voorproef.Source = beeld;
+                        _voorproef.Visibility = Visibility.Visible;
+                        _geenVideo.Visibility = Visibility.Collapsed;
+                    }
+
+                    return pad;
+                }
+
+                if (stand.IsMislukt || stand.IsKlaar)
+                {
+                    _status.Text = $"Beginbeeld: {stand.Eindmelding}";
+                    return null;
+                }
+
+                await Task.Delay(Peilen);
+            }
+        }
+        catch (Exception fout)
+        {
+            _status.Text = $"Beginbeeld: {Beeldservice.Foutmelding(fout)}";
+            return null;
+        }
+        finally
+        {
+            _lopend = null;
+            ZetBezig(false);
+        }
+    }
+
+    private async Task MaakViaComfyAsync(string prompt, int breedte, int hoogte, int frames5b, string bron, bool vanBeeld)
     {
         if (prompt.Length == 0)
         {
@@ -366,7 +434,6 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         var seconden = Math.Round(frames5b / 24.0, 1);
         var seed = Random.Shared.Next(0, int.MaxValue);
         var negatief = _negatief.Text.Trim();
-        var bron = _bronPad!;
         ZetBezig(true);
         _status.Text = "Opdracht naar de broker…";
         try
@@ -386,7 +453,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
                 invoer["negatief"] = negatief;
             }
 
-            var taak = await ComfyApi.StartAsync(ComfyWerkstroom, invoer, "Beeld naar video (A14B)");
+            var taak = await ComfyApi.StartAsync(ComfyWerkstroom, invoer, vanBeeld ? "Beeld naar video (A14B)" : "Tekst naar video (A14B)");
             _comfyTaak = taak.Id;
             _stop.IsEnabled = true;
             App.AppLog.Schrijf("imagefunn", $"Video maken via ComfyUI (A14B, {seconden} s, {breedte}x{hoogte})");
@@ -407,7 +474,8 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             }
 
             var maal = _vloeiend.IsChecked == true ? 2 : 1;
-            var resultaat = ZetInGalerij(mp4, prompt, bron, breedte, hoogte, (((int)Math.Round(seconden * ComfyFps) / 4 * 4) * maal) + 1, seed);
+            // Bij Tekst naar video zonder bronbeeld in de galerij, anders staat hij bij Beeld naar video.
+            var resultaat = ZetInGalerij(mp4, prompt, vanBeeld ? bron : null, breedte, hoogte, (((int)Math.Round(seconden * ComfyFps) / 4 * 4) * maal) + 1, seed);
             await SpeelAsync(resultaat);
             _status.Text = $"Klaar via ComfyUI (A14B{(maal > 1 ? ", vloeiend" : "")}) - seed {seed}.";
             App.AppLog.Schrijf("imagefunn", "Video via ComfyUI klaar");
@@ -430,7 +498,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     /// meta.json in de vorm van de beeldservice), zodat hij in "Eerder gemaakt" staat zodra de beeldservice zijn
     /// lijst opnieuw inleest (bij zijn volgende start; de broker heeft hem voor de taak al ontladen).
     /// </summary>
-    private static BeeldJobStatus ZetInGalerij(string mp4, string prompt, string bron, int breedte, int hoogte, int frames, int seed)
+    private static BeeldJobStatus ZetInGalerij(string mp4, string prompt, string? bron, int breedte, int hoogte, int frames, int seed)
     {
         var id = Guid.NewGuid().ToString("N")[..12];
         var map = Path.Combine(Beeldservice.Uitvoermap, id);
