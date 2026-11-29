@@ -353,7 +353,7 @@ public static class Beeldservice
     /// <summary>De versie van de code op schijf: de laatste wijziging van service.py, videomodellen.py, service_modellen.py of vergroten.py (zoals service.py hem meldt).</summary>
     private static long CodeVersie()
     {
-        var bestanden = new[] { "service.py", "videomodellen.py", "service_modellen.py", "vergroten.py" }.Select(n => Path.Combine(ServiceMap, n)).Where(File.Exists).ToList();
+        var bestanden = new[] { "service.py", "videomodellen.py", "service_modellen.py", "vergroten.py", "comfy_via_broker.py" }.Select(n => Path.Combine(ServiceMap, n)).Where(File.Exists).ToList();
         return bestanden.Count == 0 ? -1 : new DateTimeOffset(bestanden.Max(File.GetLastWriteTimeUtc)).ToUnixTimeSeconds();
     }
 

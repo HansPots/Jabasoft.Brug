@@ -50,7 +50,9 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     private readonly ComboBox _modus = Onderdelen.Keuze("Aansluiting", [("sleutelbeelden", "Eigen beeld per scène"), ("doorlopend", "Doorlopend (volgt op het einde van de vorige)")], "sleutelbeelden");
     private readonly ComboBox _overgang = Onderdelen.Keuze("Overgang", [("zacht", "Zachte overgang"), ("hard", "Harde overgang")], "zacht");
     private readonly ComboBox _beeldmodel = Onderdelen.Keuze("Beeldmodel", TekstNaarBeeld.Beeldmodellen, Voorkeuren.Lees(Beeldservice.VoorkeurBeeldmodel, "realvis"));
-    private readonly ComboBox _videomodel = Onderdelen.Keuze("Videomodel", Onderdelen.Videomodellen, "wan");
+    // A14B via ComfyUI: het animeren per scène gaat via de broker naar ComfyUI (zie comfy_via_broker.py in de service).
+    private readonly ComboBox _videomodel = Onderdelen.Keuze("Videomodel",
+        [.. Onderdelen.Videomodellen, ("comfy_a14b", "Wan 2.2 A14B via ComfyUI - beste beweging, trager")], "wan");
     private readonly ComboBox _consistentie = Onderdelen.Keuze("Personages gelijk houden", [("tekst", "Alleen tekst"), ("eerste", "Zelfde als scène 1"), ("eigen", "Eigen voorbeeldbeeld")], "eerste");
     private readonly ComboBox _gelijkenis = Onderdelen.Keuze("Gelijkenis", [("0.3", "Licht"), ("0.45", "Normaal"), ("0.6", "Sterk")], "0.45");
     private readonly CheckBox _controleer = new() { Content = "Sleutelbeelden eerst laten controleren voor het animeren", IsChecked = true };
@@ -211,7 +213,8 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         _modus.SelectionChanged += (_, _) => VernieuwStappen();
         ToolTipService.SetToolTip(_beeldstijl, "Hoe de beelden eruitzien. Realistisch vraagt het model nadrukkelijk om géén tekening of illustratie.");
         ToolTipService.SetToolTip(_beeldmodel, "Welk model de beelden maakt (sleutelbeelden en cast). FLUX is snel, maar houdt spelers en plekken niet gelijk (geen cast-gelijkenis).");
-        ToolTipService.SetToolTip(_videomodel, "Wan 2.2 snel is hetzelfde model in 3 stappen: vele malen sneller, soms iets minder fijn - handig om eerst het hele verhaal te bekijken.");
+        ToolTipService.SetToolTip(_videomodel, "Wan 2.2 snel is hetzelfde model in 3 stappen: vele malen sneller, soms iets minder fijn - handig om eerst het hele verhaal te bekijken. "
+                                               + "Wan 2.2 A14B via ComfyUI houdt het startbeeld het best vast en beweegt het mooist; de broker houdt ComfyUI zolang de film loopt geladen (taalmodelvragen wachten dan).");
         ToolTipService.SetToolTip(_gelijkenis, "Hoe sterk een nieuw beeld op het voorbeeld moet lijken. Sterker = meer hetzelfde personage, maar ook meer van de achtergrond van het voorbeeld.");
 
         _voorbeeldRij.Children.Add(Bouw.Knop("Voorbeeldbeeld kiezen", async (_, _) =>
