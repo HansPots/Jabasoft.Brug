@@ -1,3 +1,4 @@
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Diensten;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
@@ -14,7 +15,7 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// laten lezen of er een prompt van laten maken om het na te maken.
 ///
 /// Het beeld komt van kiezen, slepen, plakken (Ctrl+V) of een ander scherm.
-/// Het beeldmodel uit Broker › Instellingen leest het via de broker; eerst
+/// Het beeldmodel uit Instellingen leest het via de broker; eerst
 /// geeft de beeldservice het videogeheugen vrij. Overgenomen uit de oude
 /// ImageFunn-app (BeeldNaarTekst + Beeldlezer), met dezelfde instructies.
 /// </summary>
@@ -48,7 +49,7 @@ public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
             Padding = new Thickness(10),
             Background = Bouw.Kleur("BackgroundBrush"),
             MinHeight = 320,
-            Child = new Grid { Children = { _beeldTekst, _beeld } },
+            Child = new Grid { Children = { _beeldTekst, new Zoomvlak(_beeld, _beeld) } },
         };
         Onderdelen.MaakSleepvlak(kader, OntvangAsync);
 
@@ -69,19 +70,10 @@ public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
         _kopieer.IsEnabled = _naarBeeld.IsEnabled = false;
         var rechts = new StackPanel { Spacing = 12, Children = { _resultaat, Onderdelen.Knoppen(_kopieer, _naarBeeld) } };
 
-        var raster = new Grid { ColumnSpacing = 24 };
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(520) });
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var resultaat = Bouw.Paneel("Resultaat", rechts);
-        Grid.SetColumn(resultaat, 1);
-        raster.Children.Add(Bouw.Paneel("Beeld", links));
-        raster.Children.Add(resultaat);
-
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel { Margin = new Thickness(32, 24, 32, 32), Spacing = 24, Children = { raster } },
-        };
+        // Beeld | Resultaat, tot onderaan; breedte schuifbaar en onthouden.
+        Content = new Blokkenraster("imagefunn.beeldnaartekst",
+            Blokkenraster.Kolom(520, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Beeld", links)))),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Resultaat", rechts)))));
 
         // Ctrl+V plakt een beeld van het klembord (bijvoorbeeld een screenshot).
         var plakken = new KeyboardAccelerator { Key = VirtualKey.V, Modifiers = VirtualKeyModifiers.Control };

@@ -25,8 +25,6 @@ public static class Menukaart
                 "Elk model op de AI-server: waarvoor het is, waar het goed en minder goed in is, en voor welke taak het ingesteld staat.", Fase: 3),
             new("broker.logs", "Logs", "",
                 "Geschiedenis van alle verzoeken, met filters op client, model, fouten en duur.", Fase: 3),
-            new("broker.instellingen", "Instellingen", "",
-                "AI-provider, Hermes, Goose, modellen, en de instellingen van elke module.", Fase: 3),
         ]),
 
         // Modules: staan er al, maar zijn pas te openen als ze in de Brug zitten.
@@ -75,6 +73,10 @@ public static class Menukaart
                 "Wat een voorstel verandert per bestand, proefbouw met herstelrondes, en toepassen.", Fase: 6),
         ]),
         new("proefbank", "Proefbank", "", Fase: 8, Beschikbaar: false),
+
+        // Eigen onderdeel, los van de broker: gewoon in het menu, direct onder Proefbank.
+        new("instellingen", "Instellingen", "",
+            "AI-provider, Hermes, Goose, modellen, de ruimte, en de instellingen van elke module.", Fase: 3),
     ];
 
     /// <summary>Zoekt een onderdeel op sleutel, ook in submenu's.</summary>

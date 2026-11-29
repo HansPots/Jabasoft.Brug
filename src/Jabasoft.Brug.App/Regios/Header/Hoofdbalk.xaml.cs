@@ -23,6 +23,20 @@ public sealed partial class Hoofdbalk : UserControl
 
         HerstelBreedtes();
 
+        // Dezelfde afstand tussen de infoblokken (en naast de ellebogen) als overal; de grepen liggen in die ruimte.
+        void ZetRuimte()
+        {
+            foreach (var k in new[] { 1, 3, 5, 7, 9 })
+            {
+                Blokrij.ColumnDefinitions[k].Width = new GridLength(Math.Max(4, Ruimte.Waarde));
+            }
+        }
+
+        void RuimteGewijzigd(object? s, EventArgs e) => DispatcherQueue.TryEnqueue(ZetRuimte);
+        ZetRuimte();
+        Loaded += (_, _) => Ruimte.Gewijzigd += RuimteGewijzigd;
+        Unloaded += (_, _) => Ruimte.Gewijzigd -= RuimteGewijzigd;
+
         AppBlok.Volg(App.AppLog);
         BrokerBlok.Volg(App.BrokerLog);
     }

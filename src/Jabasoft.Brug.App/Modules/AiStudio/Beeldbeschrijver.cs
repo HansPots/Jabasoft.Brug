@@ -5,7 +5,7 @@ using Jabasoft.Brug.App.Diensten;
 namespace Jabasoft.Brug.App.Modules.AiStudio;
 
 /// <summary>
-/// Laat het beeldmodel (beeldModel in Broker › Instellingen) bijgevoegde afbeeldingen beschrijven. De beschrijving gaat
+/// Laat het beeldmodel (beeldModel in Instellingen) bijgevoegde afbeeldingen beschrijven. De beschrijving gaat
 /// als TEKST naar het gewone model, dat zelf geen beelden hoeft te kunnen. Twee stappen: eerst kiest het model uit vaste
 /// woorden wat voor afbeelding het is (een SQL-resultaat vraagt om een andere beschrijving dan een foto of een
 /// foutmelding), dan beschrijft het hem met de instructie voor die soort. Overgenomen uit de oude AI Studio
@@ -163,12 +163,12 @@ public static partial class Beeldbeschrijver
         var (keuze, kiesFout) = await Modelvraag.KiesAsync("beeldModel", terugvalOpChat: false);
         if (keuze is null)
         {
-            return ("", 0, false, "Er staat nog geen beeldmodel ingesteld (Broker › Instellingen) om afbeeldingen te kunnen gebruiken.");
+            return ("", 0, false, "Er staat nog geen beeldmodel ingesteld (Instellingen) om afbeeldingen te kunnen gebruiken.");
         }
 
         if (keuze.Model.Contains("embed", StringComparison.OrdinalIgnoreCase))
         {
-            return ("", 0, false, $"{keuze.Model} is een embeddingmodel en kan geen beelden lezen. Kies een beeldmodel bij Broker › Instellingen.");
+            return ("", 0, false, $"{keuze.Model} is een embeddingmodel en kan geen beelden lezen. Kies een beeldmodel bij Instellingen.");
         }
 
         var duur = Stopwatch.StartNew();

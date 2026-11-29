@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace Jabasoft.Brug.App.Paginas.Broker;
 
 /// <summary>
-/// Broker &gt; Instellingen.
+/// Instellingen.
 ///
 /// Opbouw:
 /// 1. AI: de actieve server, het adres van elke server, en één lijst
@@ -61,11 +61,24 @@ public sealed class Instellingen : BrokerPagina
         // De modellijst van de actieve server; het scherm wacht er niet op.
         var lijstTaak = BrokerApi.ModellenVanAsync(actief, actieveSectie["url"]?.GetValue<string>() ?? "");
 
-        var boven = Bouw.Kolommen(2);
+        // Drie even brede kolommen, elk paneel zo hoog als zijn inhoud en bovenaan uitgelijnd: geen uitgerekte,
+        // halflege kaders meer. Links de broker en de Brug, midden de applicaties, rechts de Brug zelf.
+        var ruimte = Layout.Ruimte.Waarde;
         var (brugPaneel, keuzes, stand) = BrugPaneel(geheel, actief, actieveSectie);
-        Bouw.Zet(boven, new StackPanel { Spacing = 24, Children = { BrokerPaneel(geheel, actief), brugPaneel } }, 0, 0);
-        Bouw.Zet(boven, ApplicatiesPaneel(geheel), 0, 1);
-        Lijf.Children.Add(boven);
+        var links = Kolom(ruimte, BrokerPaneel(geheel, actief), brugPaneel, ComfyPaneel());
+        var midden = Kolom(ruimte, ApplicatiesPaneel(geheel));
+        var rechts = Kolom(ruimte, IndelingPaneel(), BestandenPaneel(), ImageFunnPaneel(), TabStudioPaneel());
+        var raster = new Grid { ColumnSpacing = ruimte };
+        _raster = raster;
+        _kolommen = [links, midden, rechts];
+        foreach (var (kolom, i) in new[] { links, midden, rechts }.Select((k, i) => (k, i)))
+        {
+            raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(kolom, i);
+            raster.Children.Add(kolom);
+        }
+
+        Lijf.Children.Add(raster);
 
         var lijst = await lijstTaak;
         var modellen = lijst.Waarde?.Success == true ? lijst.Waarde.Models?.Order(StringComparer.OrdinalIgnoreCase).ToList() ?? [] : [];
@@ -74,11 +87,149 @@ public sealed class Instellingen : BrokerPagina
             ? $"{modellen.Count} modellen op {Servers.First(s => s.Provider == actief).Naam}. Het gekozen model wordt geladen zodra er een vraag voor is."
             : $"Geen modellijst van de actieve server ({lijst.Waarde?.ErrorMessage ?? lijst.Fout}); je kunt de namen wel intypen.";
 
-        var onder = Bouw.Kolommen(3);
-        Bouw.Zet(onder, GoosePaneel(await goose, modellen), 0, 0);
-        Bouw.Zet(onder, HermesPaneel(await hermes, modellen), 0, 1);
-        Bouw.Zet(onder, new StackPanel { Spacing = 24, Children = { BestandenPaneel(), ImageFunnPaneel(), TabStudioPaneel() } }, 0, 2);
-        Lijf.Children.Add(onder);
+        midden.Children.Add(GoosePaneel(await goose, modellen));
+        midden.Children.Add(HermesPaneel(await hermes, modellen));
+    }
+
+    private Grid? _raster;
+    private StackPanel[] _kolommen = [];
+
+    /// <summary>Dezelfde afstand tussen de kolommen en tussen de panelen als overal.</summary>
+    protected override void RuimteVeranderd()
+    {
+        if (_raster is not null)
+        {
+            _raster.ColumnSpacing = Layout.Ruimte.Waarde;
+        }
+
+        foreach (var kolom in _kolommen)
+        {
+            kolom.Spacing = Layout.Ruimte.Waarde;
+        }
+    }
+
+    private static StackPanel Kolom(double ruimte, params UIElement[] panelen)
+    {
+        var kolom = new StackPanel { Spacing = ruimte, VerticalAlignment = VerticalAlignment.Top };
+        foreach (var paneel in panelen)
+        {
+            kolom.Children.Add(paneel);
+        }
+
+        return kolom;
+    }
+
+    /// <summary>
+    /// ComfyUI via de broker: hoe hij erbij staat, en de werkplaats. Openen laat de broker de videokaart vrijmaken
+    /// (taalmodellen wachten zolang) en ComfyUI starten, en opent dan de ComfyUI-app in de browser; sluiten stopt
+    /// ComfyUI en geeft de kaart terug. Taken uit de Brug (Beeld naar video met A14B) gaan in de werkplaats gewoon door.
+    /// </summary>
+    private static Controls.Paneel ComfyPaneel()
+    {
+        var stand = Bouw.Melding("Ophalen…");
+        var open = Bouw.Knop("Werkplaats openen", (_, _) => { });
+        var dicht = Bouw.Knop("Werkplaats sluiten", (_, _) => { }, "AccentBrushLight");
+        ToolTipService.SetToolTip(open, "Maakt de videokaart vrij en opent de ComfyUI-app. Zolang de werkplaats open is, wachten taalmodelvragen.");
+        ToolTipService.SetToolTip(dicht, "Stopt ComfyUI; de videokaart is weer vrij voor taalmodellen en de beeldservice.");
+        var sluitNa = new NumberBox
+        {
+            Header = "Voorstel om te sluiten na stilstand (minuten, 0 = nooit)",
+            Value = Diensten.Werkplaatswachter.SluitNaMinuten,
+            Minimum = 0,
+            Maximum = 240,
+            SmallChange = 5,
+            LargeChange = 15,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+        };
+        ToolTipService.SetToolTip(sluitNa, "Staat de werkplaats zo lang stil (niets in de wachtrij van ComfyUI), dan vraagt de Brug of hij dicht mag. Hij sluit nooit vanzelf.");
+        sluitNa.ValueChanged += (_, e) =>
+        {
+            if (!double.IsNaN(e.NewValue))
+            {
+                Layout.Voorkeuren.Bewaar(Diensten.Werkplaatswachter.VoorkeurSluitNa, ((int)Math.Round(e.NewValue)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        };
+
+        async Task ToonAsync()
+        {
+            var meting = await Diensten.ComfyApi.StatusAsync();
+            if (meting.Waarde is not { } st)
+            {
+                stand.Text = $"Niet op te halen: {meting.Fout}.";
+                open.IsEnabled = dicht.IsEnabled = false;
+                return;
+            }
+
+            stand.Text = st switch
+            {
+                { WerkplaatsOpen: true } => $"Werkplaats open sinds {st.WerkplaatsSinds?.ToLocalTime():HH:mm}"
+                                            + (st.LaatsteActiviteit is { } l ? $", stil sinds {(DateTimeOffset.Now - l).TotalMinutes:0} min." : ".")
+                                            + " Taalmodelvragen wachten tot je hem sluit.",
+                { BuitenomBezig: true } => "ComfyUI is buiten de Brug om bezig; taalmodelvragen wachten tot het klaar is.",
+                { DraaitBuitenom: true } => "ComfyUI draait buiten de Brug om en houdt de videokaart vast. Sluit hem, of open hier de werkplaats.",
+                { Draait: true } => "ComfyUI is bezig met een taak; daarna stopt de broker hem weer.",
+                _ => $"In rust. De broker start ComfyUI per taak ({st.Map}).",
+            };
+            open.IsEnabled = !st.WerkplaatsOpen;
+            dicht.IsEnabled = st.WerkplaatsOpen;
+        }
+
+        open.Click += async (_, _) =>
+        {
+            open.IsEnabled = false;
+            stand.Text = "Videokaart vrijmaken en ComfyUI starten… (wacht zo nodig tot een lopende vraag klaar is)";
+            var (adres, fout) = await Diensten.ComfyApi.OpenWerkplaatsAsync();
+            if (adres is not null)
+            {
+                await Windows.System.Launcher.LaunchUriAsync(new Uri(adres));
+                App.AppLog.Schrijf("brug", "ComfyUI-werkplaats geopend");
+            }
+            else
+            {
+                stand.Text = $"Openen lukte niet: {fout}";
+                open.IsEnabled = true;
+                return;
+            }
+
+            await ToonAsync();
+        };
+        dicht.Click += async (_, _) =>
+        {
+            dicht.IsEnabled = false;
+            stand.Text = "ComfyUI stoppen…";
+            await Diensten.ComfyApi.SluitWerkplaatsAsync();
+            App.AppLog.Schrijf("brug", "ComfyUI-werkplaats gesloten");
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            await ToonAsync();
+        };
+
+        _ = ToonAsync();
+        return Bouw.Paneel("ComfyUI", new StackPanel { Spacing = 14, Children = { stand, Onderdelen(open, dicht), sluitNa } }, "werkplaats");
+
+        static StackPanel Onderdelen(params UIElement[] knoppen)
+        {
+            var rij = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            foreach (var knop in knoppen)
+            {
+                rij.Children.Add(knop);
+            }
+
+            return rij;
+        }
+    }
+
+    /// <summary>
+    /// Indeling: de ene ruimte van de Brug (zoals SPACING in de oude Jabasoft.App), overal dezelfde afstand.
+    /// Schuiven werkt meteen en wordt bewaard; de knop zet hem terug op de basis. De maten van de blokken op een
+    /// pagina zet je terug met rechtsklik op de verversknop in de actiebalk.
+    /// </summary>
+    private static Controls.Paneel IndelingPaneel()
+    {
+        static string Pixels(double waarde) => $"{waarde:0} px";
+        var (ruimte, schuif) = Schuif("Ruimte tussen alles (regio's en blokken)", 0, Layout.Ruimte.Max, 1, Layout.Ruimte.Waarde, Pixels);
+        schuif.ValueChanged += (_, e) => Layout.Ruimte.Zet(e.NewValue);
+        var basis = Bouw.Knop("Terug naar de basis", (_, _) => schuif.Value = Layout.Ruimte.Basis, "AccentBrushLight");
+        return Bouw.Paneel("Indeling", new StackPanel { Spacing = 14, Children = { ruimte, basis } }, "ruimte");
     }
 
     /// <summary>Bestanden: de gegevensmap waarin alle bestanden van de Brug en de modules komen.</summary>

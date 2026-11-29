@@ -52,7 +52,7 @@ public static partial class Modelvraag
         }
 
         return string.IsNullOrWhiteSpace(model)
-            ? (null, "Er is geen model voor deze taak ingesteld (Broker › Instellingen).")
+            ? (null, "Er is geen model voor deze taak ingesteld (Instellingen).")
             : (new Keuze(provider, url, model), null);
     }
 
@@ -65,7 +65,8 @@ public static partial class Modelvraag
 
     /// <summary>
     /// Stelt de vraag. <paramref name="live"/> krijgt telkens de tekst tot nu toe (zonder denkblokken), terwijl het
-    /// antwoord binnenkomt. Een fout komt terug als <see cref="Uitkomst.Fout"/>, nooit als uitzondering.
+    /// antwoord binnenkomt. Een fout komt terug als <see cref="Uitkomst.Fout"/>, nooit als uitzondering. Handelt een
+    /// gesprek met een <see cref="Modellog"/> deze vraag af, dan komt hij daar in: berichten, ruw antwoord, tokens.
     /// </summary>
     public static async Task<Uitkomst> VraagAsync(
         Keuze keuze,
@@ -77,10 +78,30 @@ public static partial class Modelvraag
         TimeSpan? limiet = null,
         CancellationToken stop = default)
     {
+        var log = Modellog.Huidig;
+        var begin = DateTime.Now;
+        var klok = System.Diagnostics.Stopwatch.StartNew();
+        var ruw = new StringBuilder();
+        var uitkomst = await StelAsync(keuze, berichten, applicatie, onderdeel, live, temperatuur, limiet, ruw, stop).ConfigureAwait(false);
+        log?.Voeg(new Modellogregel(begin, onderdeel, keuze.Model, berichten, ruw.ToString(), uitkomst.Fout,
+            uitkomst.PromptTokens, uitkomst.AntwoordTokens, klok.Elapsed));
+        return uitkomst;
+    }
+
+    private static async Task<Uitkomst> StelAsync(
+        Keuze keuze,
+        IReadOnlyList<Bericht> berichten,
+        string applicatie,
+        string onderdeel,
+        Action<string>? live,
+        double? temperatuur,
+        TimeSpan? limiet,
+        StringBuilder tekst,
+        CancellationToken stop)
+    {
         using var tijd = CancellationTokenSource.CreateLinkedTokenSource(stop);
         tijd.CancelAfter(limiet ?? TimeSpan.FromMinutes(10));
 
-        var tekst = new StringBuilder();
         long prompt = 0, antwoordTokens = 0;
         try
         {

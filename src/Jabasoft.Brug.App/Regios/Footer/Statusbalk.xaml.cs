@@ -13,6 +13,13 @@ public sealed partial class Statusbalk : UserControl
         InitializeComponent();
         VersieTekst.Text = $"JABASOFT.BRUG  {App.Versie}";
 
+        // Dezelfde afstand tussen de pillen als overal (Instellingen › Indeling).
+        void ZetRuimte() => Pillen.ColumnSpacing = Layout.Ruimte.Waarde;
+        void RuimteGewijzigd(object? s, EventArgs e) => DispatcherQueue.TryEnqueue(ZetRuimte);
+        ZetRuimte();
+        Loaded += (_, _) => Layout.Ruimte.Gewijzigd += RuimteGewijzigd;
+        Unloaded += (_, _) => Layout.Ruimte.Gewijzigd -= RuimteGewijzigd;
+
         ToonBroker(App.Broker.Toestand);
         App.Broker.Gewijzigd += (_, toestand) => DispatcherQueue.TryEnqueue(() => ToonBroker(toestand));
 

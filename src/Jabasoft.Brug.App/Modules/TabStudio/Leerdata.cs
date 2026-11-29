@@ -1,3 +1,4 @@
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Modules.ImageFunn;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Dispatching;
@@ -75,9 +76,10 @@ public sealed class Leerdata : UserControl, IVerversbaar
             Spacing = 8,
             Children = { _bezigTitel, _bezigStap, _bezigBalk, _wachtrij, _totaal, _model, Onderdelen.Knoppen(_pauze) },
         });
-        var boven = Bouw.Kolommen(2);
-        Bouw.Zet(boven, toevoegen, 0, 0);
-        Bouw.Zet(boven, wachtrij, 0, 1);
+        var sleutel = referenties ? "tabstudio.referenties" : "tabstudio.leerdata";
+        var boven = new Blokkenraster($"{sleutel}.boven", false,
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Blokkenraster.Rek(toevoegen))),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Blokkenraster.Rek(wachtrij))));
 
         var links = Bouw.Paneel(referenties ? "Referenties" : "Trainingssongs", new Grid { Children = { _lijst, _leegLijst } });
         _lijst.Gekozen += async video => await ToonAsync(video);
@@ -101,18 +103,12 @@ public sealed class Leerdata : UserControl, IVerversbaar
         detailInhoud.Children.Add(onderDetail);
         var rechts = Bouw.Paneel("Tab uit beeld", detailInhoud);
 
-        var onder = new Grid { ColumnSpacing = 24 };
-        onder.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(420) });
-        onder.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(rechts, 1);
-        onder.Children.Add(links);
-        onder.Children.Add(rechts);
+        var onder = new Blokkenraster($"{sleutel}.onder", false,
+            Blokkenraster.Kolom(420, Blokkenraster.Deel(links)),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(rechts)));
 
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel { Margin = new Thickness(32, 24, 32, 32), Spacing = 24, Children = { boven, onder } },
-        };
+        // Toevoegen | Wachtrij boven, lijst | detail eronder tot onderaan; alles schuifbaar en onthouden.
+        Content = new Blokkenraster(sleutel, Blokkenraster.Rest(1, Blokkenraster.Deel(boven, 1), Blokkenraster.Deel(onder, 3)));
 
         _peiler = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _peiler.Interval = PeilInterval;

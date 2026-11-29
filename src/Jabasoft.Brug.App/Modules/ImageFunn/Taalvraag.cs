@@ -52,12 +52,12 @@ public static class Taalvraag
 
         if (string.IsNullOrWhiteSpace(model))
         {
-            return (null, "Er is geen model voor deze taak ingesteld (Broker › Instellingen).", "");
+            return (null, "Er is geen model voor deze taak ingesteld (Instellingen).", "");
         }
 
         if (taak == "beeldModel" && model.Contains("embed", StringComparison.OrdinalIgnoreCase))
         {
-            return (null, $"{model} is een embeddingmodel en kan geen beelden lezen. Kies een beeldmodel bij Broker › Instellingen.", model);
+            return (null, $"{model} is een embeddingmodel en kan geen beelden lezen. Kies een beeldmodel bij Instellingen.", model);
         }
 
         var uitkomst = await Modelvraag.VraagAsync(

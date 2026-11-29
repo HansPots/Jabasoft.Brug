@@ -39,6 +39,7 @@ public sealed class Gezondheidsbewaking : IDisposable
         Wacht("Database Brug", BrugDatabase.Naam),
         Wacht("AI-server", ""),
         Wacht("Beeldservice", ":5330"),
+        Wacht("ComfyUI", ":8188"),
     ];
 
     private int _bezig;
@@ -76,7 +77,8 @@ public sealed class Gezondheidsbewaking : IDisposable
                 ZetAsync(1, BrokerDatabaseAsync),
                 ZetAsync(2, BrugDatabaseAsync),
                 ZetAsync(3, AiServerAsync),
-                ZetAsync(4, BeeldserviceAsync)).ConfigureAwait(false);
+                ZetAsync(4, BeeldserviceAsync),
+                ZetAsync(5, ComfyAsync)).ConfigureAwait(false);
 
             LaatstGecontroleerd = DateTime.Now;
             Bijgewerkt?.Invoke(this, EventArgs.Empty);
@@ -222,6 +224,31 @@ public sealed class Gezondheidsbewaking : IDisposable
         return beeld.Gelukt
             ? new("Beeldservice", ":5330", Gezondheidsstand.Ok, "Draait", [("Reactietijd", Ms(beeld.Duur))])
             : new("Beeldservice", ":5330", Gezondheidsstand.Rust, "In rust", [("Start", "bij de eerste beeldopdracht")]);
+    }
+
+    /// <summary>ComfyUI volgens de broker: in rust (de broker start hem per taak), werkplaats open, of buiten de broker om.</summary>
+    private static async Task<Gezondheidskaart> ComfyAsync()
+    {
+        var meting = await ComfyApi.StatusAsync().ConfigureAwait(false);
+        if (meting.Waarde is not { } st)
+        {
+            return new("ComfyUI", ":8188", Gezondheidsstand.Rust, "Onbekend", [("Reden", meting.Fout ?? "broker offline")]);
+        }
+
+        var stilSinds = st.LaatsteActiviteit is { } laatste ? $"{(DateTimeOffset.Now - laatste).TotalMinutes:0} min" : "—";
+        return st switch
+        {
+            { WerkplaatsOpen: true } => new("ComfyUI", ":8188", Gezondheidsstand.Ok, "Werkplaats open",
+                [("Sinds", st.WerkplaatsSinds?.ToLocalTime().ToString("HH:mm", Nl) ?? "—"), ("Stil sinds", stilSinds), ("Taken", st.LopendeTaken.ToString(Nl))]),
+            { BuitenomBezig: true } => new("ComfyUI", ":8188", Gezondheidsstand.Ok, "Bezig buiten de Brug om",
+                [("Videokaart", "vastgehouden tot het klaar is")]),
+            { DraaitBuitenom: true } => new("ComfyUI", ":8188", Gezondheidsstand.Fout, "Draait buiten de Brug om",
+                [("Let op", "houdt de videokaart vast"), ("Oplossing", "sluit ComfyUI, of open de werkplaats via Instellingen")]),
+            { Draait: true } => new("ComfyUI", ":8188", Gezondheidsstand.Ok, "Bezig met een taak",
+                [("Taken", st.LopendeTaken.ToString(Nl))]),
+            _ => new("ComfyUI", ":8188", Gezondheidsstand.Rust, "In rust",
+                [("Start", "per taak, of via de werkplaats"), ("Map", st.Map)]),
+        };
     }
 
     private static string Ms(TimeSpan duur) => $"{duur.TotalMilliseconds:0} ms";

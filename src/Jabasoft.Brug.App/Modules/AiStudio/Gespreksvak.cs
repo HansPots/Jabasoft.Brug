@@ -51,6 +51,11 @@ public sealed class Gespreksvak : UserControl
     private bool _vullen;
     private CancellationTokenSource? _stopper;
 
+    /// <summary>Voorkeur: staat het logpaneel aan ("ja"/"nee"), voor alle gesprekken samen.</summary>
+    public const string VoorkeurLog = "AiStudio.LogAan";
+
+    private readonly Microsoft.UI.Xaml.Controls.Primitives.ToggleButton _logKnop = new() { Content = "LOG" };
+
     public Gespreksvak(string soort, string uitleg, Func<string?> project)
     {
         _soort = soort;
@@ -123,7 +128,13 @@ public sealed class Gespreksvak : UserControl
             }
         };
 
-        var kop = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _gesprekken, _nieuw, _verwijder } };
+        // LOG: toon wat er naar en van het model gaat (het scherm zet het logpaneel ernaast). Staat bij Nieuw en
+        // Verwijderen, niet bij de knoppen onderaan: die gaan uit zolang er een vraag loopt, en juist dan wil je kijken.
+        _logKnop.IsChecked = Layout.Voorkeuren.Lees(VoorkeurLog, "nee") == "ja";
+        _logKnop.VerticalAlignment = VerticalAlignment.Bottom;
+        ToolTipService.SetToolTip(_logKnop, "Toon wat er naar het model gaat en wat er terugkomt, ook de tussenstappen.");
+        _logKnop.Click += (_, _) => ZetLog(_logKnop.IsChecked == true);
+        var kop = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _gesprekken, _nieuw, _verwijder, _logKnop } };
 
         _rol = new ScrollViewer
         {
@@ -158,6 +169,23 @@ public sealed class Gespreksvak : UserControl
 
         Loaded += (_, _) => _vraag.Focus(FocusState.Programmatic);
         _ = HerlaadAsync();
+    }
+
+    /// <summary>Wat er bij dit gesprek naar en van het model ging (zie <see cref="Modellog"/>).</summary>
+    public Diensten.Modellog Log { get; } = new();
+
+    /// <summary>Staat LOG aan.</summary>
+    public bool LogAan => _logKnop.IsChecked == true;
+
+    /// <summary>LOG is aan- of uitgezet (in dit vak, of via <see cref="ZetLog"/> vanaf een ander).</summary>
+    public event EventHandler<bool>? LogGewisseld;
+
+    /// <summary>LOG aan of uit, bewaard voor de volgende keer.</summary>
+    public void ZetLog(bool aan)
+    {
+        _logKnop.IsChecked = aan;
+        Layout.Voorkeuren.Bewaar(VoorkeurLog, aan ? "ja" : "nee");
+        LogGewisseld?.Invoke(this, aan);
     }
 
     /// <summary>Wat er met een vraag moet gebeuren; het vak heeft de vraag dan al leeggemaakt en staat op bezig.</summary>
@@ -397,6 +425,8 @@ public sealed class Gespreksvak : UserControl
         _stop.Visibility = Visibility.Visible;
         try
         {
+            // Alles wat hierbinnen aan een model gevraagd wordt, ook tussenstappen, komt in het log van dit gesprek.
+            using var _ = Diensten.Modellog.Volg(Log);
             await werk(_stopper.Token);
         }
         catch (OperationCanceledException)

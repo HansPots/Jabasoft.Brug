@@ -1,3 +1,4 @@
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Modules.ImageFunn;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
@@ -46,13 +47,9 @@ public sealed class Afspelen : UserControl, IOntvangtTekst, IVerversbaar
 
         var bibliotheek = Bouw.Paneel("Bibliotheek", new StackPanel { Spacing = 12, Children = { kop, _status } });
 
-        var geheel = new Grid { Margin = new Thickness(32, 24, 32, 32), RowSpacing = 24 };
-        geheel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        geheel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid.SetRow(_speler, 1);
-        geheel.Children.Add(bibliotheek);
-        geheel.Children.Add(_speler);
-        Content = geheel;
+        // Bibliotheek boven, de speler eronder tot onderaan; hoogte schuifbaar en onthouden.
+        Content = new Blokkenraster("tabstudio.afspelen",
+            Blokkenraster.Rest(1, Blokkenraster.Passend(Blokkenraster.Rek(bibliotheek)), Blokkenraster.Deel(_speler)));
 
         Loaded += async (_, _) =>
         {

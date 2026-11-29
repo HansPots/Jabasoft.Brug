@@ -9,7 +9,7 @@
         health, CPU, RAM en VRAM uit Jabasoft.Base. De laatste pil toont de
         versie van de Brug.
     -->
-    <Grid ColumnSpacing="6">
+    <Grid x:Name="Pillen" ColumnSpacing="6">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="*" />

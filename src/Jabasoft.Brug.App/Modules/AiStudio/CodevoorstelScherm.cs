@@ -1,5 +1,6 @@
 using Jabasoft.Brug.App.Modules.AiStudio.Analyse;
 using Jabasoft.Brug.App.Modules.ImageFunn;
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -37,8 +38,8 @@ public sealed class CodevoorstelScherm : UserControl
     }
 
     private readonly List<Weergave> _bestanden = [];
-    private readonly ListView _lijst = new() { SelectionMode = ListViewSelectionMode.Single, Height = 560 };
-    private readonly Codevak _code = new() { Height = 560 };
+    private readonly ListView _lijst = new() { SelectionMode = ListViewSelectionMode.Single };
+    private readonly Codevak _code = new();
     private readonly TextBlock _codeTitel = Bouw.Kop("Verschil");
     private readonly ListView _foutlijst = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 220 };
     private readonly TextBlock _bouwstatus = Bouw.Melding("");
@@ -85,37 +86,20 @@ public sealed class CodevoorstelScherm : UserControl
             }
         };
 
-        var raster = new Grid { ColumnSpacing = 24 };
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(420) });
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var bestanden = Bouw.Paneel("Bestanden", new Grid { Children = { _lijst, _leeg } });
-        var verschil = Bouw.Paneel("Verschil", new StackPanel
-        {
-            Spacing = 8,
-            Children = { _codeTitel, Bouw.Melding("Links wat er nu staat, rechts het voorstel. De rechterkant kun je nog aanpassen voor je toepast."), _code, _foutlijst },
-        });
-        Grid.SetColumn(verschil, 1);
-        raster.Children.Add(bestanden);
-        raster.Children.Add(verschil);
-
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(32, 24, 32, 32),
-                Spacing = 24,
-                Children =
+        _leeg.IsHitTestVisible = false;  // ligt over de lijst heen: mag geen klikken afvangen
+        Content = new Blokkenraster("aistudio.codevoorstel",
+            Blokkenraster.Kolom(420,
+                Blokkenraster.Passend(Bouw.Paneel("Codevoorstel", Blokkenraster.Rol(new StackPanel
                 {
-                    Bouw.Paneel("Codevoorstel", new StackPanel
-                    {
-                        Spacing = 10,
-                        Children = { Onderdelen.Knoppen(_toepassen, _alles, _herstel, _verwerp), _bouwstatus, _melding },
-                    }),
-                    raster,
-                },
-            },
-        };
+                    Spacing = 10,
+                    Children = { Onderdelen.Knoppen(_toepassen, _alles, _herstel, _verwerp), _bouwstatus, _melding },
+                }))),
+                Blokkenraster.Deel(Bouw.Paneel("Bestanden", new Grid { Children = { _lijst, _leeg } }))),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Bouw.Paneel("Verschil", Blokkenraster.Vul(
+                (_codeTitel, false),
+                (Bouw.Melding("Links wat er nu staat, rechts het voorstel. De rechterkant kun je nog aanpassen voor je toepast."), false),
+                (_code, true),
+                (_foutlijst, false))))));
         Werk();
     }
 

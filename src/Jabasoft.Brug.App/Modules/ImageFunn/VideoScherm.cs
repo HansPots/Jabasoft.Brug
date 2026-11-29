@@ -1,3 +1,5 @@
+using Jabasoft.Brug.App.Diensten;
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -67,6 +69,16 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     private BeeldJobStatus? _getoond;
     private string? _lopend;
 
+    /// <summary>
+    /// Wan 2.2 A14B via ComfyUI: loopt via de broker (die de videokaart regelt), niet via de beeldservice. Alleen
+    /// vanaf een beeld: het gedownloade A14B-model is beeld-naar-video. Zie Diensten/ComfyApi en het plan
+    /// "ComfyUI via de broker".
+    /// </summary>
+    private const string ComfyModel = "comfy_a14b";
+    private const string ComfyWerkstroom = "wan22_a14b_i2v";
+    private const int ComfyFps = 16;
+    private string? _comfyTaak;
+
     public VideoScherm(bool vanBeeld)
     {
         _vanBeeld = vanBeeld;
@@ -103,7 +115,9 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             TextWrapping = TextWrapping.Wrap,
             Height = 130,
         };
-        _model = Onderdelen.Keuze("Videomodel", Onderdelen.Videomodellen, "wan");
+        _model = Onderdelen.Keuze("Videomodel",
+            vanBeeld ? [.. Onderdelen.Videomodellen, (ComfyModel, "Wan 2.2 A14B via ComfyUI - beste beweging, trager")] : Onderdelen.Videomodellen,
+            "wan");
         _duur = Onderdelen.Keuze("Duur", Onderdelen.Duren, "97");
         _formaat = Onderdelen.Keuze(vanBeeld ? "Kwaliteit" : "Formaat", vanBeeld ? FormatenBeeld : FormatenTekst, vanBeeld ? "640x480" : "704x480");
         _negatief = new TextBox
@@ -144,28 +158,15 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         vlakVideo.Children.Add(_voorproef);
         var video = new StackPanel { Spacing = 12, Children = { vlakVideo, _videoInfo, Onderdelen.Knoppen(_inMap, _verwijder) } };
 
-        var boven = new Grid { ColumnSpacing = 24 };
-        boven.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(520) });
-        boven.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var rechts = Bouw.Paneel("Video", video);
-        Grid.SetColumn(rechts, 1);
-        boven.Children.Add(Bouw.Paneel("Opdracht", opdracht));
-        boven.Children.Add(rechts);
-
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(32, 24, 32, 32),
-                Spacing = 24,
-                Children =
-                {
-                    boven,
-                    Bouw.Paneel("Eerder gemaakt", new StackPanel { Spacing = 8, Children = { _galerijMelding, _galerij } }),
-                },
-            },
-        };
+        // Opdracht | Video, daaronder Eerder gemaakt over de volle breedte; alles schuifbaar en onthouden.
+        var sleutel = vanBeeld ? "imagefunn.beeldnaarvideo" : "imagefunn.tekstnaarvideo";
+        var boven = new Blokkenraster($"{sleutel}.boven", false,
+            Blokkenraster.Kolom(520, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Opdracht", opdracht)))),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Video", video)))));
+        Content = new Blokkenraster(sleutel,
+            Blokkenraster.Rest(1,
+                Blokkenraster.Deel(boven, 3),
+                Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Eerder gemaakt", new StackPanel { Spacing = 8, Children = { _galerijMelding, _galerij } })), 1)));
 
         Loaded += async (_, _) => await VerversAsync();
         Unloaded += (_, _) => _speler.MediaPlayer?.Pause();
@@ -245,6 +246,12 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         }
 
         var formaat = Onderdelen.Gekozen(_formaat).Split('x');
+        if (_vanBeeld && Onderdelen.Gekozen(_model) == ComfyModel)
+        {
+            await MaakViaComfyAsync(tekst, int.Parse(formaat[0], Bouw.Nl), int.Parse(formaat[1], Bouw.Nl), int.Parse(Onderdelen.Gekozen(_duur), Bouw.Nl));
+            return;
+        }
+
         ZetBezig(true);
         _status.Text = "Opdracht starten…";
         string? opmerking = null;
@@ -316,6 +323,13 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
 
     private async Task StopAsync()
     {
+        if (_comfyTaak is { } comfy)
+        {
+            _stop.IsEnabled = false;
+            _status.Text = await ComfyApi.AnnuleerAsync(comfy) ? "Stoppen…" : "Stoppen mislukt: de broker kent de taak niet (meer).";
+            return;
+        }
+
         if (_lopend is null)
         {
             return;
@@ -331,6 +345,138 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         {
             _status.Text = $"Stoppen mislukt: {Beeldservice.Foutmelding(fout)}";
         }
+    }
+
+    /// <summary>
+    /// Een video met Wan 2.2 A14B via ComfyUI: de broker zet de taak in de wachtrij, maakt de videokaart vrij, start
+    /// ComfyUI en stopt hem daarna weer. Hier alleen opdracht geven, volgen en het resultaat in de galerij zetten.
+    /// De duur wordt omgerekend: de keuzes zijn beelden bij 24 per seconde (Wan 2.2 5B), A14B maakt er 16 per seconde.
+    /// </summary>
+    private async Task MaakViaComfyAsync(string prompt, int breedte, int hoogte, int frames5b)
+    {
+        if (prompt.Length == 0)
+        {
+            _status.Text = "Beschrijf eerst wat er beweegt.";
+            return;
+        }
+
+        var seconden = Math.Round(frames5b / 24.0, 1);
+        var seed = Random.Shared.Next(0, int.MaxValue);
+        var negatief = _negatief.Text.Trim();
+        var bron = _bronPad!;
+        ZetBezig(true);
+        _status.Text = "Opdracht naar de broker…";
+        try
+        {
+            var invoer = new Dictionary<string, object?>
+            {
+                ["bronbeeld"] = bron,
+                ["prompt"] = prompt,
+                ["seconden"] = seconden,
+                ["breedte"] = breedte,
+                ["hoogte"] = hoogte,
+                ["seed"] = seed,
+            };
+            if (negatief.Length > 0)
+            {
+                invoer["negatief"] = negatief;
+            }
+
+            var taak = await ComfyApi.StartAsync(ComfyWerkstroom, invoer, "Beeld naar video (A14B)");
+            _comfyTaak = taak.Id;
+            _stop.IsEnabled = true;
+            App.AppLog.Schrijf("imagefunn", $"Video maken via ComfyUI (A14B, {seconden} s, {breedte}x{hoogte})");
+
+            while (!taak.IsAfgelopen)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                taak = await ComfyApi.TaakAsync(taak.Id);
+                _status.Text = taak.Status == "wachtend" ? "Wacht op de videokaart (zie Nu bezig)…" : $"ComfyUI: {taak.Stand}";
+                _voortgang.Value = taak.Voortgang ?? 0;
+            }
+
+            if (!taak.IsKlaar || taak.Bestanden.FirstOrDefault(b => b.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) is not { } mp4)
+            {
+                _status.Text = taak.Status == "geannuleerd" ? "Gestopt." : $"Mislukt: {taak.Fout ?? "geen video ontvangen."}";
+                App.AppLog.Schrijf("imagefunn", $"Video via ComfyUI: {_status.Text}");
+                return;
+            }
+
+            var resultaat = ZetInGalerij(mp4, prompt, bron, breedte, hoogte, ((int)Math.Round(seconden * ComfyFps) / 4 * 4) + 1, seed);
+            await SpeelAsync(resultaat);
+            _status.Text = $"Klaar via ComfyUI (A14B) - seed {seed}.";
+            App.AppLog.Schrijf("imagefunn", "Video via ComfyUI klaar");
+            await VerversAsync();
+        }
+        catch (Exception fout)
+        {
+            _status.Text = $"Mislukt: {fout.Message}";
+            App.AppLog.Schrijf("imagefunn", $"Video via ComfyUI mislukt: {fout.Message}");
+        }
+        finally
+        {
+            _comfyTaak = null;
+            ZetBezig(false);
+        }
+    }
+
+    /// <summary>
+    /// Kopieert een ComfyUI-video naar de uitvoermap van ImageFunn als een gewone opdracht (map met video.mp4 en
+    /// meta.json in de vorm van de beeldservice), zodat hij in "Eerder gemaakt" staat zodra de beeldservice zijn
+    /// lijst opnieuw inleest (bij zijn volgende start; de broker heeft hem voor de taak al ontladen).
+    /// </summary>
+    private static BeeldJobStatus ZetInGalerij(string mp4, string prompt, string bron, int breedte, int hoogte, int frames, int seed)
+    {
+        var id = Guid.NewGuid().ToString("N")[..12];
+        var map = Path.Combine(Beeldservice.Uitvoermap, id);
+        Directory.CreateDirectory(map);
+        var bestand = Path.Combine(map, "video.mp4");
+        File.Copy(mp4, bestand, overwrite: true);
+        var nu = DateTimeOffset.UtcNow;
+        var meta = new Dictionary<string, object?>
+        {
+            ["job_id"] = id,
+            ["prompt"] = prompt,
+            ["gemaakt_op"] = nu.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            ["status"] = "klaar",
+            ["stap"] = "Klaar",
+            ["voortgang"] = 1.0,
+            ["bestand"] = bestand,
+            ["breedte"] = breedte,
+            ["hoogte"] = hoogte,
+            ["stappen"] = null,
+            ["soort"] = "video",
+            ["bron_beeld"] = bron,
+            ["frames"] = frames,
+            ["videomodel"] = ComfyModel,
+            ["beeldmodel"] = "",
+            ["seed"] = seed,
+            ["scenes"] = Array.Empty<object>(),
+            ["modus"] = "sleutelbeelden",
+            ["overgang"] = "zacht",
+            ["stijl"] = "",
+            ["cast"] = Array.Empty<object>(),
+            ["fase"] = "",
+            ["voorproef"] = null,
+            ["voorproef_nr"] = 0,
+            ["foutmelding"] = null,
+        };
+        File.WriteAllText(Path.Combine(map, "meta.json"), System.Text.Json.JsonSerializer.Serialize(meta));
+        return new BeeldJobStatus
+        {
+            JobId = id,
+            Prompt = prompt,
+            GemaaktOp = nu,
+            Status = "klaar",
+            Stap = "Klaar",
+            Voortgang = 1,
+            Bestand = bestand,
+            Breedte = breedte,
+            Hoogte = hoogte,
+            Seed = seed,
+            Soort = "video",
+            BronBeeld = bron,
+        };
     }
 
     /// <summary>

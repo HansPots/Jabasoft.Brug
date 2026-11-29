@@ -14,17 +14,30 @@ public sealed partial class Actiebalk : UserControl
 {
     private string _sleutel = string.Empty;
     private IVerversbaar? _verversbaar;
+    private UIElement? _scherm;
 
     public Actiebalk()
     {
         InitializeComponent();
         App.Broker.Gewijzigd += (_, _) => DispatcherQueue.TryEnqueue(Bijwerken);
+        VerversKnop.RightTapped += (_, e) =>
+        {
+            if (Indeling is { } indeling)
+            {
+                indeling.ZetIndelingTerug();
+                e.Handled = true;
+            }
+        };
     }
+
+    /// <summary>De schuifbare blokken van het open scherm: het scherm zelf, of zijn inhoud (een Blokkenraster).</summary>
+    private IIndeling? Indeling => _scherm as IIndeling ?? (_scherm as UserControl)?.Content as IIndeling;
 
     /// <summary>Het scherm dat nu open staat. MainWindow roept dit aan bij elke wissel.</summary>
     public void ZetScherm(string sleutel, UIElement scherm)
     {
         _sleutel = sleutel;
+        _scherm = scherm;
         _verversbaar = scherm as IVerversbaar;
         Bijwerken();
     }
@@ -45,8 +58,16 @@ public sealed partial class Actiebalk : UserControl
                 _ => "Broker wordt gecontroleerd…",
             });
 
-        VerversKnop.IsEnabled = _verversbaar is not null;
-        ToolTipService.SetToolTip(VerversKnop, _verversbaar is not null ? "Verversen" : "Verversen (niet op dit scherm)");
+        // Rechtsklik zet de blokken van het scherm terug op hun basismaten; daarvoor moet de knop aan staan.
+        var indeling = Indeling is not null;
+        VerversKnop.IsEnabled = _verversbaar is not null || indeling;
+        ToolTipService.SetToolTip(VerversKnop, (_verversbaar is not null, indeling) switch
+        {
+            (true, true) => "Verversen  ·  rechtsklik: indeling terugzetten",
+            (true, false) => "Verversen",
+            (false, true) => "Rechtsklik: indeling terugzetten",
+            _ => "Verversen (niet op dit scherm)",
+        });
     }
 
     private async void StartKnop_Click(object sender, RoutedEventArgs e) => await App.Broker.StartAsync();

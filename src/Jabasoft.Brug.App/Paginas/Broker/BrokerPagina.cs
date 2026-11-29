@@ -19,15 +19,22 @@ namespace Jabasoft.Brug.App.Paginas.Broker;
 /// achtergrond bij (zoals App.Wachtrij en App.Gezondheid), zodat de pagina
 /// bij openen niets hoeft af te wachten.
 /// </summary>
-public abstract class BrokerPagina : UserControl, IVerversbaar
+public abstract class BrokerPagina : UserControl, IVerversbaar, IIndeling
 {
     private readonly DispatcherTimer? _klok;
     private bool _bezig;
 
     protected BrokerPagina(TimeSpan? bijwerken = null)
     {
-        Lijf = new StackPanel { Margin = new Thickness(32, 24, 32, 32), Spacing = 24 };
+        Lijf = new StackPanel { Spacing = Layout.Ruimte.Waarde };
         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Lijf };
+        void RuimteGewijzigd(object? s, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
+        {
+            Lijf.Spacing = Layout.Ruimte.Waarde;
+            RuimteVeranderd();
+        });
+        Loaded += (_, _) => Layout.Ruimte.Gewijzigd += RuimteGewijzigd;
+        Unloaded += (_, _) => Layout.Ruimte.Gewijzigd -= RuimteGewijzigd;
 
         if (bijwerken is { } interval)
         {
@@ -43,8 +50,38 @@ public abstract class BrokerPagina : UserControl, IVerversbaar
         Unloaded += (_, _) => _klok?.Stop();
     }
 
-    /// <summary>Het vlak waar de pagina zijn inhoud in zet.</summary>
+    /// <summary>De ruimte (Instellingen › Indeling) is veranderd; een pagina met eigen afstanden past ze aan.</summary>
+    protected virtual void RuimteVeranderd()
+    {
+    }
+
+    /// <summary>Het scrollende vlak voor pagina's zonder blokken (Instellingen).</summary>
     protected StackPanel Lijf { get; }
+
+    private Layout.Blokkenraster? _raster;
+
+    /// <summary>
+    /// Zet de pagina op schuifbare blokken (de vorm van elke pagina behalve Instellingen): bovenaan desgewenst een
+    /// kop over de volle breedte (zoals de band met getallen), daaronder het raster tot onderaan het venster.
+    /// Opnieuw aanroepen vervangt het raster; de maten blijven bewaard per sleutel.
+    /// </summary>
+    protected void ZetIndeling(UIElement? kop, Layout.Blokkenraster raster)
+    {
+        _raster = raster;
+        var pagina = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() } };
+        if (kop is FrameworkElement k)
+        {
+            Layout.Blokkenraster.VolgRand(k);
+            pagina.Children.Add(k);
+        }
+
+        Grid.SetRow(raster, 1);
+        pagina.Children.Add(raster);
+        Content = pagina;
+    }
+
+    /// <summary>Rechtsklik op de verversknop: de blokken terug op de basis.</summary>
+    public void ZetIndelingTerug() => _raster?.ZetIndelingTerug();
 
     public async Task VerversAsync()
     {

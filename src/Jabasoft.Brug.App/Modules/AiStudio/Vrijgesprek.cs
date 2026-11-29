@@ -58,7 +58,7 @@ public sealed class Vrijgesprek
         var (keuze, kiesFout) = await Modelvraag.KiesAsync(_taak);
         if (keuze is null)
         {
-            await MislukAsync(weergave, modelVraag, kiesFout ?? "Er staat geen model ingesteld (Broker › Instellingen).");
+            await MislukAsync(weergave, modelVraag, kiesFout ?? "Er staat geen model ingesteld (Instellingen).");
             return;
         }
 

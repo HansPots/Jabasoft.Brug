@@ -1,5 +1,6 @@
 using Jabasoft.Brug.App.Modules.AiStudio.Analyse;
 using Jabasoft.Brug.App.Modules.ImageFunn;
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,7 +15,7 @@ namespace Jabasoft.Brug.App.Modules.AiStudio;
 /// De zoekindex wordt vanzelf bijgewerkt: bij het eerste openen en bij elk ander of opnieuw ingelezen project. Alleen
 /// wat veranderde wordt opnieuw ge-embed. Overgenomen uit de oude AI Studio.
 /// </summary>
-public sealed class ZoekScherm : UserControl
+public sealed class ZoekScherm : UserControl, IIndeling
 {
     private const int MaxTrefwoordTreffers = 200;
     private const int StandaardAantal = 5;
@@ -28,10 +29,10 @@ public sealed class ZoekScherm : UserControl
     private readonly Button _zoek;
     private readonly TextBlock _stand = Bouw.Melding("");
     private readonly TextBlock _index = Bouw.Melding("");
-    private readonly ListView _lijst = new() { SelectionMode = ListViewSelectionMode.Single, Height = 620 };
+    private readonly ListView _lijst = new() { SelectionMode = ListViewSelectionMode.Single };
     private readonly TextBlock _leeg = Bouw.Melding("");
     private readonly TextBlock _codeTitel = Bouw.Kop("Code");
-    private readonly Codevak _code = new() { AlleenLezen = true, Height = 620 };
+    private readonly Codevak _code = new() { AlleenLezen = true };
     private readonly MeetlatPaneel _meetlat = new();
     private readonly SelectorBarItem _tabZoeken;
     private readonly SelectorBarItem _tabMeetlat;
@@ -39,6 +40,11 @@ public sealed class ZoekScherm : UserControl
     private bool _bezig;
     private bool _geindexeerd;
     private bool _meetlatGeladen;
+    private readonly Blokkenraster _zoeken;
+    private readonly Blokkenraster _meetlatRaster;
+
+    /// <summary>Rechtsklik op de verversknop: de blokken van het open tabblad terug op de basis.</summary>
+    public void ZetIndelingTerug() => (_meetlatRaster.Visibility == Visibility.Visible ? _meetlatRaster : _zoeken).ZetIndelingTerug();
 
     public ZoekScherm()
     {
@@ -61,31 +67,24 @@ public sealed class ZoekScherm : UserControl
         balk.Children.Add(_vraag);
         balk.Children.Add(_zoek);
 
-        var raster = new Grid { ColumnSpacing = 24 };
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(520) });
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var bijMeetvraag = Bouw.Knop("Bij meetvraag", (_, _) => NaarMeetlat(), "AccentBrushLight");
         ToolTipService.SetToolTip(bijMeetvraag, "Zet de zoekvraag en het gekozen resultaat in het formulier op het tabblad Meetlat: dit bestand hoort bij deze vraag.");
-        var resultaten = Bouw.Paneel("Resultaten", new StackPanel { Spacing = 8, Children = { new Grid { Children = { _lijst, _leeg } }, bijMeetvraag } });
-        var code = Bouw.Paneel("Code", new StackPanel { Spacing = 8, Children = { _codeTitel, _code } });
-        Grid.SetColumn(code, 1);
-        raster.Children.Add(resultaten);
-        raster.Children.Add(code);
-
-        var zoeken = new StackPanel
-        {
-            Spacing = 24,
-            Children = { Bouw.Paneel("Zoeken", new StackPanel { Spacing = 10, Children = { balk, _stand, _index } }), raster },
-        };
-        _meetlat.Visibility = Visibility.Collapsed;
+        _leeg.IsHitTestVisible = false;  // ligt over de lijst heen: mag geen klikken afvangen
+        _zoeken = new Blokkenraster("aistudio.zoeken",
+            Blokkenraster.Kolom(520,
+                Blokkenraster.Passend(Bouw.Paneel("Zoeken", Blokkenraster.Rol(new StackPanel { Spacing = 10, Children = { balk, _stand, _index } }))),
+                Blokkenraster.Deel(Bouw.Paneel("Resultaten", Blokkenraster.Vul((new Grid { Children = { _lijst, _leeg } }, true), (bijMeetvraag, false))))),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Bouw.Paneel("Code", Blokkenraster.Vul((_codeTitel, false), (_code, true))))));
+        _meetlatRaster = new Blokkenraster("aistudio.zoeken.meetlat", Blokkenraster.Rest(1, Blokkenraster.Deel(Blokkenraster.Rol(_meetlat))));
+        _meetlatRaster.Visibility = Visibility.Collapsed;
         _tabZoeken = new SelectorBarItem { Text = "Zoeken", IsSelected = true };
         _tabMeetlat = new SelectorBarItem { Text = "Meetlat" };
         var tabs = new SelectorBar { Items = { _tabZoeken, _tabMeetlat } };
         tabs.SelectionChanged += async (s, _) =>
         {
             var meetlat = s.SelectedItem == _tabMeetlat;
-            zoeken.Visibility = meetlat ? Visibility.Collapsed : Visibility.Visible;
-            _meetlat.Visibility = meetlat ? Visibility.Visible : Visibility.Collapsed;
+            _zoeken.Visibility = meetlat ? Visibility.Collapsed : Visibility.Visible;
+            _meetlatRaster.Visibility = meetlat ? Visibility.Visible : Visibility.Collapsed;
             if (meetlat && !_meetlatGeladen)
             {
                 _meetlatGeladen = true;
@@ -94,16 +93,15 @@ public sealed class ZoekScherm : UserControl
         };
         _tabs = tabs;
 
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(32, 24, 32, 32),
-                Spacing = 24,
-                Children = { tabs, zoeken, _meetlat },
-            },
-        };
+        // Tabbladen boven, daaronder het raster van het gekozen tabblad (kaders tot onderaan, alles schuifbaar).
+        Blokkenraster.VolgRand(tabs);
+        var pagina = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() } };
+        Grid.SetRow(_zoeken, 1);
+        Grid.SetRow(_meetlatRaster, 1);
+        pagina.Children.Add(tabs);
+        pagina.Children.Add(_zoeken);
+        pagina.Children.Add(_meetlatRaster);
+        Content = pagina;
 
         HuidigProject.Gewijzigd += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {

@@ -56,24 +56,24 @@ public sealed class Tokens : BrokerPagina
     protected override async Task LaadAsync()
     {
         // Bij de eerste keer meteen iets laten zien in plaats van een leeg scherm.
-        if (Lijf.Children.Count == 0)
+        if (!_getekend)
         {
-            Lijf.Children.Add(Bouw.Meldingpaneel("Tokens", "Ophalen…"));
+            _getekend = true;
+            Melding("Tokens", "Ophalen…");
         }
 
         var weken = await BrokerApi.TokenWekenAsync();
 
-        Lijf.Children.Clear();
         if (!weken.Gelukt || weken.Waarde is null)
         {
-            Lijf.Children.Add(Bouw.Meldingpaneel("Geen tokengegevens", $"{weken.Fout}. Start de broker en ververs dit scherm."));
+            Melding("Geen tokengegevens", $"{weken.Fout}. Start de broker en ververs dit scherm.");
             return;
         }
 
         var lijst = weken.Waarde;
         if (lijst.Count == 0)
         {
-            Lijf.Children.Add(Bouw.Meldingpaneel("Tokens", "Nog geen AI-aanroepen vastgelegd. Zodra een applicatie de broker gebruikt, verschijnt hier een week."));
+            Melding("Tokens", "Nog geen AI-aanroepen vastgelegd. Zodra een applicatie de broker gebruikt, verschijnt hier een week.");
             return;
         }
 
@@ -90,16 +90,21 @@ public sealed class Tokens : BrokerPagina
         var modelPlek = Plek("Per model");
         var onderdeelPlek = Plek("Per onderdeel");
 
-        Lijf.Children.Add(grafiekPlek);
-        var midden = Bouw.Kolommen(2);
-        Bouw.Zet(midden, WekenPaneel(lijst), 0, 0);
-        Bouw.Zet(midden, new StackPanel { Spacing = 24, Children = { modelPlek, onderdeelPlek } }, 0, 1);
-        Lijf.Children.Add(midden);
+        // Grafiek over de volle breedte, daaronder weken | per model + per onderdeel, en bij een gekozen week de
+        // aanroepen onderaan. Alles schuifbaar; een gekozen week heeft zijn eigen bewaarde maten.
+        var midden = new Layout.Blokkenraster("broker.tokens.midden", false,
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(WekenPaneel(lijst)))),
+            Layout.Blokkenraster.Rest(1,
+                Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(modelPlek)),
+                Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(onderdeelPlek))));
+        var regelPlek = gekozen is null ? null : Plek($"Aanroepen · week {WeekNummer(gekozen.Week)}");
+        Layout.Blokrij[] rijen = regelPlek is null
+            ? [Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(grafiekPlek), 1), Layout.Blokkenraster.Deel(midden, 2)]
+            : [Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(grafiekPlek), 1), Layout.Blokkenraster.Deel(midden, 2), Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(regelPlek), 1)];
+        ZetIndeling(null, new Layout.Blokkenraster(regelPlek is null ? "broker.tokens" : "broker.tokens.week", Layout.Blokkenraster.Rest(1, rijen)));
 
-        if (gekozen is not null)
+        if (gekozen is not null && regelPlek is not null)
         {
-            var regelPlek = Plek($"Aanroepen · week {WeekNummer(gekozen.Week)}");
-            Lijf.Children.Add(regelPlek);
 
             // Eén vraag levert alles voor deze week.
             var weekRegels = await RegelsAsync(gekozen, lijst[0]);
@@ -144,10 +149,18 @@ public sealed class Tokens : BrokerPagina
         await Task.WhenAll(VulGrafiekAsync(), VulModellenAsync(), VulOnderdelenAsync());
     }
 
+    private bool _getekend;
+
+    /// <summary>Alleen een melding, als één blok over het hele vlak.</summary>
+    private void Melding(string titel, string tekst) =>
+        ZetIndeling(null, new Layout.Blokkenraster("broker.tokens.melding",
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(Bouw.Meldingpaneel(titel, tekst))))));
+
     /// <summary>Een plek op het scherm die eerst "Ophalen…" toont en later zijn echte paneel krijgt.</summary>
     private static ContentControl Plek(string titel) => new()
     {
         HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Stretch,
         Content = Bouw.Meldingpaneel(titel, "Ophalen…"),
     };
 

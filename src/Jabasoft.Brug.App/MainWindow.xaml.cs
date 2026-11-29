@@ -21,6 +21,9 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         RichtVensterIn();
 
+        // Vergeten ComfyUI-werkplaats: na een tijd stilstand voorstellen hem te sluiten (zie Werkplaatswachter).
+        new Diensten.Werkplaatswachter(DispatcherQueue, () => Content?.XamlRoot).Start();
+
         Menu.Gekozen += (_, sleutel) => Toon(sleutel);
         Menu.Vul(Menukaart.Onderdelen);
         Menu.Kies(Menukaart.Startscherm);
@@ -89,7 +92,7 @@ public sealed partial class MainWindow : Window
         "broker.tokens" => new Paginas.Broker.Tokens(),
         "broker.modellen" => new Paginas.Broker.Modellen(),
         "broker.logs" => new Paginas.Broker.Logs(),
-        "broker.instellingen" => new Paginas.Broker.Instellingen(),
+        "instellingen" => new Paginas.Broker.Instellingen(),
         "imagefunn.tekstnaarbeeld" => new Modules.ImageFunn.TekstNaarBeeld(),
         "imagefunn.beeldnaarvideo" => new Modules.ImageFunn.VideoScherm(vanBeeld: true),
         "imagefunn.tekstnaarvideo" => new Modules.ImageFunn.VideoScherm(vanBeeld: false),

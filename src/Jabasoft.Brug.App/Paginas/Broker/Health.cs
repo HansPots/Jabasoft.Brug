@@ -21,6 +21,8 @@ namespace Jabasoft.Brug.App.Paginas.Broker;
 public sealed class Health : BrokerPagina
 {
     private readonly DispatcherTimer _klok = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly ContentControl _band = Layout.Blokkenraster.Plek();
+    private readonly List<ContentControl> _plekken = [];
 
     public Health()
     {
@@ -52,16 +54,24 @@ public sealed class Health : BrokerPagina
     {
         var kaarten = App.Gezondheid.Kaarten().Append(Gezondheidsbewaking.GpuKaart()).ToList();
 
-        Lijf.Children.Clear();
-        Lijf.Children.Add(Band(kaarten));
+        _band.Content = Band(kaarten);
 
-        var raster = Bouw.Kolommen(3);
-        for (var i = 0; i < kaarten.Count; i++)
+        // Het raster (drie kolommen, kaart i in kolom i % 3) wordt alleen opnieuw gebouwd als het aantal kaarten
+        // verandert; elke 2 s wordt alleen de inhoud van de blokken vervangen, zodat slepen blijft werken.
+        if (_plekken.Count != kaarten.Count)
         {
-            Bouw.Zet(raster, Paneel(kaarten[i]), i / 3, i % 3);
+            _plekken.Clear();
+            _plekken.AddRange(kaarten.Select(_ => Layout.Blokkenraster.Plek()));
+            var kolommen = Enumerable.Range(0, Math.Min(3, kaarten.Count))
+                .Select(k => Layout.Blokkenraster.Rest(1, [.. _plekken.Where((_, i) => i % 3 == k).Select(p => Layout.Blokkenraster.Deel(p))]))
+                .ToArray();
+            ZetIndeling(_band, new Layout.Blokkenraster($"broker.health.{kaarten.Count}", kolommen));
         }
 
-        Lijf.Children.Add(raster);
+        for (var i = 0; i < kaarten.Count; i++)
+        {
+            _plekken[i].Content = Paneel(kaarten[i]);
+        }
     }
 
     private static Border Band(List<Gezondheidskaart> kaarten)
@@ -129,7 +139,7 @@ public sealed class Health : BrokerPagina
             inhoud.Children.Add(Bouw.Veld(label, waarde));
         }
 
-        return Bouw.Paneel(kaart.Titel, inhoud, kaart.Rechts);
+        return Bouw.Paneel(kaart.Titel, Layout.Blokkenraster.Rol(inhoud), kaart.Rechts);
     }
 
     private static string Ms(TimeSpan duur) => $"{duur.TotalMilliseconds:0} ms";

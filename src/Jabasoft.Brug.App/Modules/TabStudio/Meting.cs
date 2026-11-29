@@ -1,3 +1,4 @@
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Modules.ImageFunn;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Dispatching;
@@ -30,7 +31,7 @@ public sealed class Meting : UserControl, IVerversbaar
     private readonly Button _herbouw;
     private readonly TextBlock _status = Bouw.Melding("Ophalen…");
     private readonly Leercurvegrafiek _grafiek = new();
-    private readonly ListView _runs = new() { SelectionMode = ListViewSelectionMode.Single, Height = 420 };
+    private readonly ListView _runs = new() { SelectionMode = ListViewSelectionMode.Single };
     private readonly StackPanel _stukken = new() { Spacing = 2 };
     private readonly TextBlock _stukStatus = Bouw.Melding("Kies een run om de scores per stuk te zien.");
     private readonly DispatcherQueueTimer _hermeetPeiler;
@@ -47,18 +48,19 @@ public sealed class Meting : UserControl, IVerversbaar
 
         var meten = Bouw.Paneel("Meten", new StackPanel { Spacing = 12, Children = { _label, Onderdelen.Knoppen(_draai, _hermeet, _herbouw), _status } });
         var curve = Bouw.Paneel("Leercurve: juiste snaar én fret op de referenties", _grafiek);
-        var runs = Bouw.Paneel("Runs", new StackPanel { Spacing = 4, Children = { Rij(RunKolommen, RunKolommen.Select(k => k.Kop), kop: true), _runs } });
+        var runs = Bouw.Paneel("Runs", Blokkenraster.Vul((Rij(RunKolommen, RunKolommen.Select(k => k.Kop), kop: true), false), (_runs, true)));
         var stukken = Bouw.Paneel("Per stuk", new StackPanel { Spacing = 4, Children = { Rij(StukKolommen, StukKolommen.Select(k => k.Kop), kop: true), _stukStatus, _stukken } });
 
-        var onder = Bouw.Kolommen(2);
-        Bouw.Zet(onder, runs, 0, 0);
-        Bouw.Zet(onder, stukken, 0, 1);
+        var onder = new Blokkenraster("tabstudio.meting.onder", false,
+            Blokkenraster.Rest(1, Blokkenraster.Deel(runs)),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Blokkenraster.Rek(stukken))));
 
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel { Margin = new Thickness(32, 24, 32, 32), Spacing = 24, Children = { meten, curve, onder } },
-        };
+        // Meten, de leercurve en runs | per stuk onder elkaar tot onderaan; alles schuifbaar en onthouden.
+        Content = new Blokkenraster("tabstudio.meting",
+            Blokkenraster.Rest(1,
+                Blokkenraster.Passend(Blokkenraster.Rek(meten)),
+                Blokkenraster.Deel(Blokkenraster.Rek(curve), 2),
+                Blokkenraster.Deel(onder, 2)));
 
         _hermeetPeiler = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _hermeetPeiler.Interval = TimeSpan.FromSeconds(3);

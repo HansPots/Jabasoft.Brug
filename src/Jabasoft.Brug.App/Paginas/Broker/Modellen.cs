@@ -77,13 +77,32 @@ public sealed class Modellen : BrokerPagina
     private string? _gekozen;
     private bool _verborgenOpen;
 
+    // Vast raster (één keer gebouwd): bovenaan band en meldingen, links de lijst, rechts het gekozen model boven
+    // het overzicht van de plekken. Teken() vervangt alleen de inhoud, zodat slepen en scrollen blijven werken.
+    private readonly StackPanel _kop = new() { Spacing = 12 };
+    private readonly ContentControl _lijst = Layout.Blokkenraster.Plek();
+    private readonly ContentControl _detail = Layout.Blokkenraster.Plek();
+    private readonly ContentControl _plekken = Layout.Blokkenraster.Plek();
+    private bool _opgebouwd;
+
+    private void BouwIndeling()
+    {
+        _opgebouwd = true;
+        ZetIndeling(_kop, new Layout.Blokkenraster("broker.modellen",
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rol(_lijst))),
+            Layout.Blokkenraster.Rest(1.1,
+                Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(_detail), 2),
+                Layout.Blokkenraster.Deel(Layout.Blokkenraster.Rek(_plekken), 1))));
+    }
+
     protected override async Task LaadAsync()
     {
         // Vier losse bronnen, tegelijk opgehaald. Na elke bron die binnen is
         // wordt het scherm opnieuw getekend: de lijst staat er zodra de
         // beschrijvingen er zijn, taken en tokens vullen zich daarna aan.
-        if (Lijf.Children.Count == 0)
+        if (!_opgebouwd)
         {
+            BouwIndeling();
             Teken();
         }
 
@@ -159,10 +178,15 @@ public sealed class Modellen : BrokerPagina
     /// <summary>Links de lijst per groep, rechts het detail van het gekozen model.</summary>
     private void Teken()
     {
+        if (!_opgebouwd)
+        {
+            BouwIndeling();
+        }
+
         _namen = [.. _opServer.Concat(_info.Keys).Distinct(StringComparer.OrdinalIgnoreCase)];
 
-        Lijf.Children.Clear();
-        Lijf.Children.Add(Bouw.Band(
+        _kop.Children.Clear();
+        _kop.Children.Add(Bouw.Band(
             ("Op de server", !_serverBinnen ? "…" : _serverGelukt ? _opServer.Count.ToString(Bouw.Nl) : "—"),
             ("Met een taak", _takenBinnen ? _taken.Count.ToString(Bouw.Nl) : "…"),
             ("Verborgen", _takenBinnen ? _verborgen.Count.ToString(Bouw.Nl) : "…"),
@@ -170,18 +194,19 @@ public sealed class Modellen : BrokerPagina
 
         if (_namen.Count == 0)
         {
-            Lijf.Children.Add(Bouw.Meldingpaneel("Modellen", "Ophalen…"));
+            _lijst.Content = Bouw.Meldingpaneel("Modellen", "Ophalen…");
+            _detail.Content = _plekken.Content = null;
             return;
         }
 
         if (_serverBinnen && !_serverGelukt)
         {
-            Lijf.Children.Add(Bouw.Meldingpaneel("AI-server", $"De modellijst is niet op te halen ({_serverFout}). Hieronder de beschreven modellen."));
+            _kop.Children.Add(Bouw.Meldingpaneel("AI-server", $"De modellijst is niet op te halen ({_serverFout}). Hieronder de beschreven modellen."));
         }
 
         if (!BrugDatabase.Beschikbaar)
         {
-            Lijf.Children.Add(Bouw.Meldingpaneel("Database", $"{BrugDatabase.Naam} niet bereikbaar ({BrugDatabase.Fout}): de ingebouwde beschrijvingen worden getoond en aanpassen kan nu niet."));
+            _kop.Children.Add(Bouw.Meldingpaneel("Database", $"{BrugDatabase.Naam} niet bereikbaar ({BrugDatabase.Fout}): de ingebouwde beschrijvingen worden getoond en aanpassen kan nu niet."));
         }
 
         var groepen = new (string Kop, List<string> Leden)[]
@@ -231,10 +256,7 @@ public sealed class Modellen : BrokerPagina
             links.Children.Add(Bouw.Groep(kop, leden.Count.ToString(Bouw.Nl), lijst, "BorderBrush"));
         }
 
-        var raster = new Grid { ColumnSpacing = 24 };
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
-        raster.Children.Add(links);
+        _lijst.Content = links;
 
         if (_gekozen is { } gekozen)
         {
@@ -249,19 +271,14 @@ public sealed class Modellen : BrokerPagina
             detail.Bewaard += async (_, _) => await VerversAsync();
 
             // Rechts: de gele modelkaart, daaronder het overzicht van alle plekken.
-            var rechts = new StackPanel { Spacing = 16, VerticalAlignment = VerticalAlignment.Top, Children = { detail, PlekkenPaneel() } };
-            Grid.SetColumn(rechts, 1);
-            raster.Children.Add(rechts);
+            _detail.Content = detail;
+            _plekken.Content = PlekkenPaneel();
         }
         else
         {
-            var wacht = Bouw.Groep("Model", "", Bouw.Melding("Ophalen…"), "AccentBrushDark");
-            wacht.VerticalAlignment = VerticalAlignment.Top;
-            Grid.SetColumn(wacht, 1);
-            raster.Children.Add(wacht);
+            _detail.Content = Bouw.Groep("Model", "", Bouw.Melding("Ophalen…"), "AccentBrushDark");
+            _plekken.Content = null;
         }
-
-        Lijf.Children.Add(raster);
     }
 
     /// <summary>

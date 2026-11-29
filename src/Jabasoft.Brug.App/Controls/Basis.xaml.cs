@@ -11,6 +11,25 @@ public sealed partial class Basis : UserControl
     public Basis()
     {
         InitializeComponent();
+        ZetRuimte();
+        Loaded += (_, _) => Layout.Ruimte.Gewijzigd += RuimteGewijzigd;
+        Unloaded += (_, _) => Layout.Ruimte.Gewijzigd -= RuimteGewijzigd;
+    }
+
+    private void RuimteGewijzigd(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(ZetRuimte);
+
+    /// <summary>
+    /// De ruimte tussen de vijf regio's komt uit de instelling (Instellingen › Indeling), niet meer vast
+    /// uit Maten.xaml: elk blok geeft ruimte links en boven, de schil rechts en onder.
+    /// </summary>
+    private void ZetRuimte()
+    {
+        var ruimte = Layout.Ruimte.Waarde;
+        Schil.Padding = new Thickness(0, 0, ruimte, ruimte);
+        foreach (var regio in new[] { HeaderRegio, MenuRegio, InhoudRegio, ActieRegio, FooterRegio })
+        {
+            regio.Margin = new Thickness(ruimte, ruimte, 0, 0);
+        }
     }
 
     public static readonly DependencyProperty HeaderContentProperty =

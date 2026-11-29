@@ -33,7 +33,6 @@ public sealed class TabSpeler : UserControl
     private readonly MediaPlayerElement _video = new() { AreTransportControlsEnabled = false, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
     private readonly TextBlock _videoStatus = Bouw.Melding("");
     private readonly Border _videoRand;
-    private readonly ColumnDefinition _videoKolom = new() { Width = new GridLength(0) };
     private readonly Button _speel;
     private readonly Slider _positie = new() { Minimum = 0, Maximum = 1, StepFrequency = 0.1, VerticalAlignment = VerticalAlignment.Center, IsThumbToolTipEnabled = false };
     private readonly TextBlock _tijd = Bouw.Melding("0:00 / 0:00");
@@ -69,12 +68,10 @@ public sealed class TabSpeler : UserControl
             CornerRadius = new CornerRadius(10, 10, 10, 10),
             BorderBrush = Bouw.Kleur("BorderBrush"),
             BorderThickness = new Thickness(2),
-            MinHeight = 560,
             Child = _web,
         };
         _videoRand = new Border
         {
-            Margin = new Thickness(16, 0, 0, 0),
             CornerRadius = new CornerRadius(10, 10, 10, 10),
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black),
             Visibility = Visibility.Collapsed,
@@ -83,12 +80,10 @@ public sealed class TabSpeler : UserControl
         _videoStatus.HorizontalAlignment = HorizontalAlignment.Center;
         _videoStatus.VerticalAlignment = VerticalAlignment.Center;
 
-        var boven = new Grid();
-        boven.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        boven.ColumnDefinitions.Add(_videoKolom);
-        Grid.SetColumn(_videoRand, 1);
-        boven.Children.Add(papier);
-        boven.Children.Add(_videoRand);
+        // Tab | originele video (alleen als die aan staat), in breedte schuifbaar en onthouden.
+        var boven = new Layout.Blokkenraster("tabstudio.speler.boven", false,
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Deel(papier)),
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Deel(_videoRand)));
 
         _speel = Bouw.Knop("Afspelen", async (_, _) => await SpeelKlikAsync());
         _speel.MinWidth = 120;
@@ -119,20 +114,15 @@ public sealed class TabSpeler : UserControl
 
         var onder = new Border
         {
-            Margin = new Thickness(0, 16, 0, 0),
             Padding = new Thickness(16, 12, 16, 12),
             CornerRadius = new CornerRadius(10, 10, 10, 10),
             Background = Bouw.Kleur("SurfaceBrush"),
             Child = new StackPanel { Spacing = 8, Children = { balk, sporen, _status } },
         };
 
-        var geheel = new Grid();
-        geheel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        geheel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(onder, 1);
-        geheel.Children.Add(boven);
-        geheel.Children.Add(onder);
-        Content = geheel;
+        // Boven het papier (en de video), daaronder de bediening; de hoogte ertussen is schuifbaar en onthouden.
+        Content = new Layout.Blokkenraster("tabstudio.speler", false,
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Deel(boven), Layout.Blokkenraster.Passend(Layout.Blokkenraster.Rek(onder))));
 
         Loaded += async (_, _) => await StartWebAsync();
         Unloaded += (_, _) => Stop();
@@ -556,12 +546,10 @@ public sealed class TabSpeler : UserControl
         {
             _video.MediaPlayer?.Pause();
             _videoRand.Visibility = Visibility.Collapsed;
-            _videoKolom.Width = new GridLength(0);
             return;
         }
 
         _videoRand.Visibility = Visibility.Visible;
-        _videoKolom.Width = new GridLength(1, GridUnitType.Star);
         await LaadVideoAsync();
     }
 

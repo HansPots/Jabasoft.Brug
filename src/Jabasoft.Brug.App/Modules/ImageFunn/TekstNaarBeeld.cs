@@ -59,7 +59,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     private readonly TextBlock _status = Bouw.Melding("Klaar voor een opdracht.");
     private readonly TextBlock _tip = Bouw.Melding("");
 
-    private readonly Image _beeld = new() { Stretch = Stretch.Uniform, MaxHeight = 720, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
+    private readonly Image _beeld = new() { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
     private readonly Tekenlaag _tekenlaag = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
     private readonly TextBlock _geenBeeld = Bouw.Melding("Nog geen beeld. Maak er een, of kies er een uit de galerij.");
     private readonly TextBlock _beeldInfo = Bouw.Melding("");
@@ -152,19 +152,15 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         ToolTipService.SetToolTip(_vergroot, "Maakt dit beeld 2× zo groot (bijvoorbeeld 2048 × 2048) met Real-ESRGAN: scherpere randen, geen nieuwe details. Het origineel blijft staan.");
         ZetBeeldknoppen(false);
 
-        var beeldvlak = new Grid { MinHeight = 420 };
+        var beeldvlak = new Grid { MinHeight = 200 };
         beeldvlak.Children.Add(_geenBeeld);
-        beeldvlak.Children.Add(_beeld);
-        beeldvlak.Children.Add(_tekenlaag);
-        var beeldkolom = new StackPanel
-        {
-            Spacing = 12,
-            Children =
-            {
-                beeldvlak,
-                Onderdelen.Knoppen(_naarVideo, _naarTekst, _naarFilm, _vergroot, _inMap, _verwijder),
-            },
-        };
+        // Inzoomen (Ctrl+scrollwiel, slepen, dubbelklik = passend): beeld en tekenlaag samen, zodat een masker past.
+        beeldvlak.Children.Add(new Zoomvlak(_beeld, new Grid { Children = { _beeld, _tekenlaag } }));
+        // Het beeldvlak neemt alle hoogte van het blok; de knoppen staan onderaan.
+        var beeldkolom = Blokkenraster.Vul(
+            (beeldvlak, true),
+            (Onderdelen.Knoppen(_naarVideo, _naarTekst, _naarFilm, _vergroot, _inMap, _verwijder), false));
+        beeldkolom.RowSpacing = 12;
 
         // Rechts naast de foto: de beeldinfo (formaat, model, seed, prompt) in een eigen kader, daaronder het bijsturen.
         // Zonder beeld zijn beide verborgen en krijgt de foto (of de melding "nog geen beeld") de hele breedte.
@@ -180,9 +176,11 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         var beeld = new Grid { ColumnSpacing = 24 };
         beeld.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         beeld.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(rechterkolom, 1);
+        // De beeldinfo en het bijsturen scrollen zelf: het blok heeft een vaste hoogte (die van het raster).
+        var rechts = Blokkenraster.Rol(rechterkolom);
+        Grid.SetColumn(rechts, 1);
         beeld.Children.Add(beeldkolom);
-        beeld.Children.Add(rechterkolom);
+        beeld.Children.Add(rechts);
 
         // ---- galerij
         var galerij = new StackPanel
@@ -202,24 +200,14 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
             },
         };
 
-        var boven = new Grid { ColumnSpacing = 24 };
-        boven.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(480) });
-        boven.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var rechts = Bouw.Paneel("Beeld", beeld);
-        Grid.SetColumn(rechts, 1);
-        boven.Children.Add(Bouw.Paneel("Opdracht", opdracht));
-        boven.Children.Add(rechts);
-
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(32, 24, 32, 32),
-                Spacing = 24,
-                Children = { boven, Bouw.Paneel("Galerij", galerij, "eerder gemaakt") },
-            },
-        };
+        // Opdracht | Beeld, daaronder de galerij over de volle breedte; alles schuifbaar en onthouden.
+        var boven = new Blokkenraster("imagefunn.tekstnaarbeeld.boven", false,
+            Blokkenraster.Kolom(480, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Opdracht", opdracht)))),
+            Blokkenraster.Rest(1, Blokkenraster.Deel(Bouw.Paneel("Beeld", beeld))));
+        Content = new Blokkenraster("imagefunn.tekstnaarbeeld",
+            Blokkenraster.Rest(1,
+                Blokkenraster.Deel(boven, 3),
+                Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Galerij", galerij, "eerder gemaakt")), 1)));
 
         Loaded += async (_, _) => await VerversAsync();
     }

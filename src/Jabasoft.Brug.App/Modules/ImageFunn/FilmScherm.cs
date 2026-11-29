@@ -135,9 +135,10 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         }
 
         _tabs[0] = MaakVerhaalTab();
-        _tabs[1] = MaakScenesTab();
-        _tabs[2] = MaakCastTab();
-        _tabs[3] = MaakBeeldenTab();
+        // Stappen met één paneel: dat paneel tot onderaan, scrollend. Stappen met twee: een eigen schuifbaar raster.
+        _tabs[1] = Blokkenraster.Rek((FrameworkElement)MaakScenesTab());
+        _tabs[2] = Blokkenraster.Rek((FrameworkElement)MaakCastTab());
+        _tabs[3] = Blokkenraster.Rek((FrameworkElement)MaakBeeldenTab());
         _tabs[4] = MaakFilmTab();
         var tabvlak = new Grid();
         foreach (var tab in _tabs)
@@ -176,22 +177,12 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             },
         };
 
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(32, 24, 32, 32),
-                Spacing = 24,
-                Children =
-                {
-                    stappen,
-                    tabvlak,
-                    Bouw.Paneel("Tijdlijn", new StackPanel { Spacing = 6, Children = { _tijdlijnKop, _tijdlijnScroll } }),
-                    Bouw.Paneel("Film", filmknoppen),
-                },
-            },
-        };
+        // Stappenbalk boven, daaronder de stap, de tijdlijn en de film onder elkaar tot onderaan; hoogtes schuifbaar.
+        Content = new Kopraster(stappen, new Blokkenraster("imagefunn.film",
+            Blokkenraster.Rest(1,
+                Blokkenraster.Deel(tabvlak, 3),
+                Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Tijdlijn", new StackPanel { Spacing = 6, Children = { _tijdlijnKop, _tijdlijnScroll } })), 1),
+                Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Film", filmknoppen)), 1))));
 
         Loaded += async (_, _) =>
         {
@@ -266,7 +257,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             },
         };
 
-        return TweeKolommen(Bouw.Paneel("Hoe lang en hoe ziet het eruit?", links), Bouw.Paneel("Verhaal", rechts), 560);
+        return TweeKolommen("verhaal", Bouw.Paneel("Hoe lang en hoe ziet het eruit?", links), Bouw.Paneel("Verhaal", rechts), 560);
     }
 
     private UIElement MaakScenesTab()
@@ -345,22 +336,22 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
 
         var voortgang = new StackPanel { Spacing = 8, Children = { _fase, _kop, _voortgang, _status, _tijd } };
         return TweeKolommen(
+            "film",
             Bouw.Paneel("Film", new StackPanel { Spacing = 8, Children = { vlak, _spelerLabel } }),
             Bouw.Paneel("Voortgang", voortgang),
             -1);
     }
 
-    /// <summary>Twee panelen naast elkaar; <paramref name="links"/> een vaste breedte (of -1 = de helft).</summary>
-    private static Grid TweeKolommen(UIElement links, UIElement rechts, double breedteLinks)
-    {
-        var raster = new Grid { ColumnSpacing = 24 };
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = breedteLinks > 0 ? new GridLength(breedteLinks) : new GridLength(3, GridUnitType.Star) });
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(breedteLinks > 0 ? 1 : 2, GridUnitType.Star) });
-        Grid.SetColumn((FrameworkElement)rechts, 1);
-        raster.Children.Add(links);
-        raster.Children.Add(rechts);
-        return raster;
-    }
+    /// <summary>
+    /// Twee panelen naast elkaar, tot onderaan en in breedte schuifbaar (onthouden per stap);
+    /// <paramref name="links"/> begint op een vaste breedte (of -1 = 3 : 2).
+    /// </summary>
+    private static Blokkenraster TweeKolommen(string stap, FrameworkElement links, FrameworkElement rechts, double breedteLinks) =>
+        new($"imagefunn.film.{stap}", false,
+            breedteLinks > 0
+                ? Blokkenraster.Kolom(breedteLinks, Blokkenraster.Deel(Blokkenraster.Rek(links)))
+                : Blokkenraster.Rest(3, Blokkenraster.Deel(Blokkenraster.Rek(links))),
+            Blokkenraster.Rest(breedteLinks > 0 ? 1 : 2, Blokkenraster.Deel(Blokkenraster.Rek(rechts))));
 
     /// <summary>Een tip als de gekozen beeldstijl slecht past bij het beeldmodel (getekende stijlen met een fotomodel).</summary>
     private void ZetStijlTip()

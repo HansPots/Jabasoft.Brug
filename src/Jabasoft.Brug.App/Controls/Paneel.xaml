@@ -38,7 +38,8 @@
             <ContentPresenter Grid.Row="1"
                               Margin="14,12,14,14"
                               Content="{x:Bind Inhoud, Mode=OneWay}"
-                              HorizontalContentAlignment="Stretch" />
+                              HorizontalContentAlignment="Stretch"
+                              VerticalContentAlignment="Stretch" />
         </Grid>
     </Border>
 </UserControl>

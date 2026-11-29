@@ -1,3 +1,4 @@
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -20,6 +21,7 @@ public sealed class AssistentScherm : UserControl
     private readonly TextBlock _projectNaam = Bouw.Melding("");
     private readonly Grid _vakken = new();
     private Gespreksvak _actief;
+    private readonly Logpaneel _log = new();
 
     public AssistentScherm()
     {
@@ -60,13 +62,11 @@ public sealed class AssistentScherm : UserControl
         {
             var beeld = s.SelectedItem == tabBeeld;
             _actief = beeld ? _beeldVak : _projectVak;
+            _log.Toon(_actief.Log);
             _projectVak.Visibility = beeld ? Visibility.Collapsed : Visibility.Visible;
             _beeldVak.Visibility = beeld ? Visibility.Visible : Visibility.Collapsed;
         };
 
-        var raster = new Grid { ColumnSpacing = 24 };
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var gesprek = Bouw.Paneel("Assistent", new Grid
         {
             RowSpacing = 12,
@@ -74,14 +74,30 @@ public sealed class AssistentScherm : UserControl
             Children = { tabs, Rij(_projectNaam, 1), Rij(_vakken, 2) },
         });
         var voorbeeld = Bouw.Paneel("Voorbeeld", _voorbeeld);
-        voorbeeld.Width = 640;
         voorbeeld.Visibility = Visibility.Collapsed;
         _voorbeeld.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => voorbeeld.Visibility = _voorbeeld.Visibility);
-        Grid.SetColumn(voorbeeld, 1);
-        raster.Children.Add(gesprek);
-        raster.Children.Add(voorbeeld);
 
-        Content = new Grid { Margin = new Thickness(32, 24, 32, 32), Children = { raster } };
+        // Log: wat er naar en van het model ging bij het open gesprek, als kolom zolang LOG aan staat.
+        var log = Bouw.Paneel("Log", _log, "naar en van het model");
+        log.Visibility = _projectVak.LogAan ? Visibility.Visible : Visibility.Collapsed;
+        _log.Toon(_actief.Log);
+        foreach (var vak in new[] { _projectVak, _beeldVak })
+        {
+            vak.LogGewisseld += (bron, aan) =>
+            {
+                log.Visibility = aan ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var ander in new[] { _projectVak, _beeldVak }.Where(a => a != bron && a.LogAan != aan))
+                {
+                    ander.ZetLog(aan);
+                }
+            };
+        }
+
+        // Gesprek links, Voorbeeld en Log rechts (alleen als ze iets tonen); breedtes schuifbaar en onthouden.
+        Content = new Blokkenraster("aistudio.assistent",
+            Blokkenraster.Rest(1, Blokkenraster.Deel(gesprek)),
+            Blokkenraster.Kolom(640, Blokkenraster.Deel(voorbeeld)),
+            Blokkenraster.Kolom(520, Blokkenraster.Deel(log)));
 
         ToonProject();
         HuidigProject.Gewijzigd += (_, _) => DispatcherQueue.TryEnqueue(async () =>

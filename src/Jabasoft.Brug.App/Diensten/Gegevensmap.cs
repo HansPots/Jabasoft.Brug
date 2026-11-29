@@ -3,7 +3,7 @@ namespace Jabasoft.Brug.App.Diensten;
 /// <summary>
 /// De map waarin alle bestanden van de Brug komen: voorkeuren, indeling,
 /// foutenlog en wat de modules maken (beelden, video's, films). Standaard
-/// D:\JabasoftDeBrug; instelbaar bij Broker &gt; Instellingen, paneel
+/// D:\JabasoftDeBrug; instelbaar bij Instellingen, paneel
 /// Bestanden.
 ///
 /// Welke map het is, staat als enige in %LOCALAPPDATA%\Jabasoft\Brug\

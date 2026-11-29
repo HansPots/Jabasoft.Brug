@@ -14,8 +14,25 @@ namespace Jabasoft.Brug.App.Paginas.Broker;
 /// </summary>
 public sealed class NuBezig : BrokerPagina
 {
+    // Het raster staat vast (één keer gebouwd), alleen de inhoud van de blokken wordt elke seconde vervangen:
+    // zo blijven slepen en de scrollstand van elke lijst werken.
+    private readonly ContentControl _band = Layout.Blokkenraster.Plek();
+    private readonly ContentControl _lopend = Layout.Blokkenraster.Plek();
+    private readonly ContentControl _wachtrij = Layout.Blokkenraster.Plek();
+    private readonly ContentControl _gpu = Layout.Blokkenraster.Plek();
+    private readonly ContentControl _klaar = Layout.Blokkenraster.Plek();
+    private readonly Controls.Paneel _lopendPaneel;
+    private readonly Controls.Paneel _wachtrijPaneel;
+    private readonly Controls.Paneel _klaarPaneel;
+
     public NuBezig() : base(TimeSpan.FromSeconds(1))
     {
+        _lopendPaneel = Bouw.Paneel("Lopend", Layout.Blokkenraster.Rol(_lopend));
+        _wachtrijPaneel = Bouw.Paneel("Wachtrij", Layout.Blokkenraster.Rol(_wachtrij));
+        _klaarPaneel = Bouw.Paneel("Net klaar", Layout.Blokkenraster.Rol(_klaar), "laatste 5 min");
+        ZetIndeling(_band, new Layout.Blokkenraster("broker.nubezig",
+            Layout.Blokkenraster.Rest(2, Layout.Blokkenraster.Deel(_lopendPaneel), Layout.Blokkenraster.Deel(_wachtrijPaneel)),
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Passend(_gpu), Layout.Blokkenraster.Deel(_klaarPaneel))));
     }
 
     protected override Task LaadAsync()
@@ -24,56 +41,34 @@ public sealed class NuBezig : BrokerPagina
         var items = volger.Actueel();
         var klaar = volger.Klaar();
 
-        Lijf.Children.Clear();
+        _gpu.Content = GpuPaneel();
+        _klaar.Content = Lijst(klaar.Select(KlaarRegel), "Nog niets afgerond in de laatste 5 minuten.");
         if (volger.Fout is { } fout && items.Count == 0)
         {
-            Lijf.Children.Add(Bouw.Band(("Broker", "offline")));
-            Lijf.Children.Add(Bouw.Meldingpaneel("Geen gegevens", $"{fout}. Start de broker; dit scherm werkt zichzelf bij zodra hij er is."));
-            Lijf.Children.Add(GpuPaneel());
-            if (klaar.Count > 0)
-            {
-                Lijf.Children.Add(Bouw.Paneel("Net klaar", Lijst(klaar.Select(KlaarRegel), ""), "laatste 5 min"));
-            }
-
+            _band.Content = Bouw.Band(("Broker", "offline"));
+            _lopendPaneel.Rechts = _wachtrijPaneel.Rechts = "";
+            _lopend.Content = Bouw.Melding($"Geen gegevens: {fout}. Start de broker; dit scherm werkt zichzelf bij zodra hij er is.");
+            _wachtrij.Content = Bouw.Melding("—");
             return Task.CompletedTask;
         }
 
         var lopend = items.Where(i => i.Status == "Bezig").ToList();
         var wachtend = items.Where(i => i.Status == "Wachtend").OrderBy(i => i.Plek).ToList();
 
-        Lijf.Children.Add(Bouw.Band(
+        _band.Content = Bouw.Band(
             ("Lopend", lopend.Count.ToString(Bouw.Nl)),
             ("In de wachtrij", wachtend.Count.ToString(Bouw.Nl)),
             ("Net klaar", klaar.Count.ToString(Bouw.Nl)),
-            ("Snelheid", Snelheid(lopend.FirstOrDefault()) ?? "—")));
-
-        var raster = new Grid { ColumnSpacing = 24 };
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        raster.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            ("Snelheid", Snelheid(lopend.FirstOrDefault()) ?? "—"));
 
         // Alles in panelen: geen losse koppen en teksten op de achtergrond.
-        var links = new StackPanel { Spacing = 24 };
-        links.Children.Add(Bouw.Paneel("Lopend",
-            Lijst(lopend.Select(VraagBlok), "Er loopt nu geen vraag. Zodra een app, Goose, Hermes of Claude de broker iets vraagt, staat het hier."),
-            $"{lopend.Count}"));
-        links.Children.Add(Bouw.Paneel("Wachtrij",
-            Lijst(wachtend.Select(VraagBlok), "Niemand wacht."),
-            $"{wachtend.Count}"));
-
-        var rechts = new StackPanel { Spacing = 24 };
-        rechts.Children.Add(GpuPaneel());
-        rechts.Children.Add(Bouw.Paneel("Net klaar",
-            Lijst(klaar.Select(KlaarRegel), "Nog niets afgerond in de laatste 5 minuten."),
-            "laatste 5 min"));
-
-        Grid.SetColumn(rechts, 1);
-        raster.Children.Add(links);
-        raster.Children.Add(rechts);
-        Lijf.Children.Add(raster);
+        _lopendPaneel.Rechts = $"{lopend.Count}";
+        _lopend.Content = Lijst(lopend.Select(VraagBlok), "Er loopt nu geen vraag. Zodra een app, Goose, Hermes of Claude de broker iets vraagt, staat het hier.");
+        _wachtrijPaneel.Rechts = $"{wachtend.Count}";
+        _wachtrij.Content = Lijst(wachtend.Select(VraagBlok), "Niemand wacht.");
         return Task.CompletedTask;
     }
 
-    /// <summary>Regels onder elkaar met een dunne lijn ertussen; leeg = de melding.</summary>
     private static StackPanel Lijst(IEnumerable<FrameworkElement> regels, string leeg)
     {
         var lijst = new StackPanel();

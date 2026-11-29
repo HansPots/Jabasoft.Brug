@@ -48,16 +48,9 @@ public sealed class Logs : BrokerPagina
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
-        var paneel = Bouw.Paneel("Log", scroller);
-        paneel.VerticalAlignment = VerticalAlignment.Stretch;
-        Grid.SetRow(paneel, 1);
-
-        var scherm = new Grid { Margin = new Thickness(32, 24, 32, 32), RowSpacing = 24 };
-        scherm.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        scherm.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        scherm.Children.Add(balk);
-        scherm.Children.Add(paneel);
-        Content = scherm;
+        // Zoekbalk boven, het kader LOG eronder tot onderaan; één blok, met de rand uit de instellingen.
+        ZetIndeling(balk, new Layout.Blokkenraster("broker.logs",
+            Layout.Blokkenraster.Rest(1, Layout.Blokkenraster.Deel(Bouw.Paneel("Log", scroller)))));
     }
 
     /// <summary>De gekozen log(s): Alles = broker en Brug samen.</summary>

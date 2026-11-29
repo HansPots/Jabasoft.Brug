@@ -1,3 +1,4 @@
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Modules.ImageFunn;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
@@ -29,7 +30,7 @@ public sealed class NieuweTab : UserControl
         AcceptsReturn = true,
         TextWrapping = TextWrapping.NoWrap,
         FontFamily = new FontFamily("Consolas"),
-        MinHeight = 420,
+        MinHeight = 120,
         PlaceholderText = "Hier komt de tab.",
     };
     private readonly Button _afspelen;
@@ -52,13 +53,11 @@ public sealed class NieuweTab : UserControl
 
         ToolTipService.SetToolTip(_stemming, "Speelt de gitaar in de opname lager gestemd, kies dat hier: dan kloppen de frets in de tab met wat je in die stemming speelt.");
         var bron = Bouw.Paneel("Bron", new StackPanel { Spacing = 14, Children = { _bron, _stemming, Onderdelen.Knoppen(_kies, _start), _bezig, _status } });
-        var tab = Bouw.Paneel("Tab", new StackPanel { Spacing = 12, Children = { _tab, Onderdelen.Knoppen(_afspelen) } });
+        var tab = Bouw.Paneel("Tab", Blokkenraster.Vul((_tab, true), (Onderdelen.Knoppen(_afspelen), false)));
 
-        Content = new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel { Margin = new Thickness(32, 24, 32, 32), Spacing = 24, Children = { bron, tab } },
-        };
+        // Bron boven, de tab eronder tot onderaan; hoogte schuifbaar en onthouden.
+        Content = new Blokkenraster("tabstudio.nieuw",
+            Blokkenraster.Rest(1, Blokkenraster.Passend(Blokkenraster.Rek(bron)), Blokkenraster.Deel(tab)));
     }
 
     private async Task KiesAsync()

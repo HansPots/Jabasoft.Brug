@@ -10,7 +10,7 @@ namespace Jabasoft.Brug.App.Modules.AiStudio;
 /// De zoekindex van AI Studio in de broker (/api/search/index en /api/search/semantic): elk tekstbestand van het
 /// project als één vector van het embeddingmodel. Bijwerken stuurt het hele project; de broker embedt alleen wat
 /// veranderde en haalt verdwenen bestanden eruit (RemoveMissing). Welk model en welke server: zoals ingesteld in
-/// Broker › Instellingen (zoekProvider, embedModel).
+/// Instellingen (zoekProvider, embedModel).
 /// </summary>
 public static class Zoekindex
 {
@@ -42,7 +42,7 @@ public static class Zoekindex
         var url = sectie?["url"]?.GetValue<string>() ?? "";
         var model = sectie?["embedModel"]?.GetValue<string>() ?? "";
         return string.IsNullOrWhiteSpace(model)
-            ? (null, "Er staat nog geen embeddingmodel ingesteld (Broker › Instellingen, Zoeken).")
+            ? (null, "Er staat nog geen embeddingmodel ingesteld (Instellingen, Zoeken).")
             : (new Zoekmodel(provider, url, model), null);
     }
 
