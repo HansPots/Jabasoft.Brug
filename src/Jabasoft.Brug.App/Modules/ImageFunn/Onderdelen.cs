@@ -18,17 +18,25 @@ public static class Onderdelen
 {
     public static readonly string[] Beeldextensies = [".png", ".jpg", ".jpeg", ".bmp", ".webp"];
 
-    public static readonly (string Tag, string Naam)[] Videomodellen =
+    /// <summary>
+    /// Video's en films komen altijd van Wan 2.2 A14B via ComfyUI; de kwaliteit kiest de werkwijze. Snel: de
+    /// 4-stappen-LoRA (2 stappen hoge ruis, 2 lage ruis). Goed: hoge ruis zonder LoRA met guidance (3+3), levendiger
+    /// beweging, ongeveer twee keer zo lang.
+    /// </summary>
+    public static readonly (string Tag, string Naam)[] Kwaliteiten =
     [
-        ("wan", "Wan 2.2 - beste kwaliteit, trager"),
-        ("wan_snel", "Wan 2.2 snel - 3 stappen"),
+        ("snel", "Snel - 4 stappen"),
+        ("goed", "Goed - levendiger, ±2× zo lang"),
     ];
 
+    /// <summary>Duur van een video in seconden (A14B maakt 16 beelden per seconde).</summary>
     public static readonly (string Tag, string Naam)[] Duren =
     [
-        ("49", "Kort (±2 sec)"),
-        ("97", "Normaal (±4 sec)"),
-        ("145", "Lang (±6 sec)"),
+        ("2", "2 sec"),
+        ("3", "3 sec"),
+        ("4", "4 sec"),
+        ("5", "5 sec"),
+        ("6", "6 sec"),
     ];
 
     /// <summary>Een keuzelijst; elke keuze draagt een sleutel (Tag). Lees de keuze met <see cref="Gekozen"/>.</summary>

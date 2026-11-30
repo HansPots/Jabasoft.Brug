@@ -28,27 +28,27 @@ public sealed class BeeldOpdracht
     [JsonPropertyName("seed")]
     public int? Seed { get; set; }
 
-    /// <summary>"beeld" (tekst naar beeld) of "video" (het beeld in <see cref="BronBeeld"/> laten bewegen).</summary>
+    /// <summary>"beeld", "film", "sleutelbeelden" of "cast". Video's maakt de Brug zelf via de broker (zie <see cref="VideoScherm"/>).</summary>
     [JsonPropertyName("soort")]
     public string Soort { get; set; } = "beeld";
 
-    /// <summary>Pad naar het beeld dat geanimeerd moet worden - alleen bij soort "video".</summary>
+    /// <summary>Bij bijsturen of vergroten: het beeld waar het om gaat.</summary>
     [JsonPropertyName("bron_beeld")]
     public string? BronBeeld { get; set; }
 
-    /// <summary>Aantal beelden van de video (24 per seconde) - alleen bij soort "video".</summary>
-    [JsonPropertyName("frames")]
-    public int Frames { get; set; } = 97;
+    /// <summary>Bij een film: "snel" (4-stappen-LoRA, 2+2) of "goed" (hoge ruis zonder LoRA met guidance, 3+3). Videomodel is altijd Wan 2.2 A14B via ComfyUI.</summary>
+    [JsonPropertyName("kwaliteit")]
+    public string Kwaliteit { get; set; } = "snel";
 
-    /// <summary>Sleutel van het videomodel (zie ImageFunn.Image/videomodellen.py) - bij soort "video" en "film".</summary>
-    [JsonPropertyName("videomodel")]
-    public string Videomodel { get; set; } = "wan";
+    /// <summary>Bij een film: alleen de voorvertoning van de scènes (fase 1). Een volgende opdracht maakt ze af vanaf dezelfde tussenstand.</summary>
+    [JsonPropertyName("alleen_voorvertoning")]
+    public bool AlleenVoorvertoning { get; set; }
 
-    /// <summary>Alleen bij A14B via ComfyUI: tussenbeelden (RIFE) maal dit aantal; 1 = geen, 2 = vloeiend (32 per seconde).</summary>
+    /// <summary>Tussenbeelden (RIFE) maal dit aantal; 1 = geen, 2 = vloeiend (32 per seconde).</summary>
     [JsonPropertyName("tussenbeelden")]
     public int Tussenbeelden { get; set; } = 2;
 
-    /// <summary>Alleen bij A14B via ComfyUI in de modus sleutelbeelden: elke scène loopt naar het sleutelbeeld van de volgende.</summary>
+    /// <summary>In de modus sleutelbeelden: elke scène loopt naar het sleutelbeeld van de volgende.</summary>
     [JsonPropertyName("naar_volgend")]
     public bool NaarVolgend { get; set; } = true;
 
@@ -164,12 +164,25 @@ public sealed class FilmScene
     [JsonPropertyName("bestand")]
     public string? Bestand { get; set; }
 
-    /// <summary>"wachtend" | "bezig" | "klaar" | "mislukt".</summary>
+    /// <summary>"wachtend" | "bezig" | "voorvertoning" | "klaar" | "mislukt".</summary>
     [JsonPropertyName("status")]
     public string Status { get; set; } = "wachtend";
 
+    /// <summary>Null = de service kiest er een (en zet hem hier terug). Opnieuw maken met een andere uitkomst: leegmaken.</summary>
     [JsonPropertyName("seed")]
     public int? Seed { get; set; }
+
+    /// <summary>De voorvertoning (fase 1, mp4): dezelfde beweging en hetzelfde kader als de afgemaakte scène, nog grof.</summary>
+    [JsonPropertyName("voorvertoning")]
+    public string? Voorvertoning { get; set; }
+
+    /// <summary>De tussenstand (.latent) waarmee fase 2 precies deze voorvertoning afmaakt.</summary>
+    [JsonPropertyName("tussenstand")]
+    public string? Tussenstand { get; set; }
+
+    /// <summary>Waarmee de tussenstand gemaakt is; de service maakt hem opnieuw als er sindsdien iets veranderd is.</summary>
+    [JsonPropertyName("vingerafdruk")]
+    public string? Vingerafdruk { get; set; }
 
     /// <summary>0..1: hoever het animeren van deze scène is.</summary>
     [JsonPropertyName("voortgang")]
@@ -250,8 +263,12 @@ public sealed class BeeldJobStatus
     [JsonPropertyName("bron_beeld")]
     public string? BronBeeld { get; set; }
 
+    /// <summary>"comfy_a14b"; oude video's kunnen nog "wan" of "wan_snel" (Wan 2.2 5B) noemen.</summary>
     [JsonPropertyName("videomodel")]
     public string Videomodel { get; set; } = string.Empty;
+
+    [JsonPropertyName("kwaliteit")]
+    public string Kwaliteit { get; set; } = "snel";
 
     [JsonPropertyName("beeldmodel")]
     public string Beeldmodel { get; set; } = string.Empty;
@@ -271,14 +288,7 @@ public sealed class BeeldJobStatus
     [JsonPropertyName("cast")]
     public List<CastItem> Cast { get; set; } = [];
 
-    /// <summary>Tijdens het maken van een video: het middelste beeld zoals het er nu uitziet (png/jpg), en een teller die oploopt bij elk nieuw voorproefje.</summary>
-    [JsonPropertyName("voorproef")]
-    public string? Voorproef { get; set; }
-
-    [JsonPropertyName("voorproef_nr")]
-    public int VoorproefNr { get; set; }
-
-    /// <summary>Bij een film: "sleutelbeelden" | "model" | "scenes" | "samenvoegen" | "klaar".</summary>
+    /// <summary>Bij een film: "sleutelbeelden" | "model" | "scenes" | "voorvertoning" | "samenvoegen" | "klaar".</summary>
     [JsonPropertyName("fase")]
     public string Fase { get; set; } = string.Empty;
 
@@ -299,19 +309,12 @@ public sealed class BeeldServiceGezondheid
     [JsonPropertyName("model")]
     public string Model { get; set; } = string.Empty;
 
-    [JsonPropertyName("video_model_geladen")]
-    public bool VideoModelGeladen { get; set; }
-
     [JsonPropertyName("model_geladen")]
     public bool ModelGeladen { get; set; }
 
     /// <summary>Welk beeldmodel er nu geladen is.</summary>
     [JsonPropertyName("beeld_model")]
     public string BeeldModel { get; set; } = string.Empty;
-
-    /// <summary>Welk videomodel er nu geladen is.</summary>
-    [JsonPropertyName("video_model")]
-    public string VideoModel { get; set; } = string.Empty;
 
     /// <summary>Null zolang PyTorch nog niet geladen is: dan is het nog niet bekend.</summary>
     [JsonPropertyName("cuda")]

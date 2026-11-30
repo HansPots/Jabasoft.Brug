@@ -45,19 +45,18 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
 
     // ---- tab 1: verhaal
     private readonly ComboBox _lengte = Onderdelen.Keuze("Lengte", [("30", "Ongeveer 30 sec"), ("60", "Ongeveer 1 min"), ("120", "Ongeveer 2 min"), ("180", "Ongeveer 3 min")], "60");
-    private readonly ComboBox _formaat = Onderdelen.Keuze("Formaat", [("704x480", "Liggend 704 × 480"), ("480x704", "Staand 480 × 704"), ("544x544", "Vierkant 544 × 544"), ("512x352", "Snel 512 × 352")], "704x480");
+    private readonly ComboBox _formaat = Onderdelen.Keuze("Formaat", [("832x480", "Liggend 832 × 480"), ("480x832", "Staand 480 × 832"), ("640x640", "Vierkant 640 × 640"), ("1280x720", "Scherp liggend 1280 × 720 (veel trager)")], "832x480");
     private readonly ComboBox _beeldstijl = Onderdelen.Keuze("Beeldstijl", Beeldstijl.Alle.Select(s => (s.Tag, s.Naam)), "realistisch");
     private readonly ComboBox _modus = Onderdelen.Keuze("Aansluiting", [("sleutelbeelden", "Eigen beeld per scène"), ("doorlopend", "Doorlopend (volgt op het einde van de vorige)")], "sleutelbeelden");
     private readonly ComboBox _overgang = Onderdelen.Keuze("Overgang", [("zacht", "Zachte overgang"), ("hard", "Harde overgang")], "zacht");
     private readonly ComboBox _beeldmodel = Onderdelen.Keuze("Beeldmodel", TekstNaarBeeld.Beeldmodellen, Voorkeuren.Lees(Beeldservice.VoorkeurBeeldmodel, "realvis"));
-    // A14B via ComfyUI: het animeren per scène gaat via de broker naar ComfyUI (zie comfy_via_broker.py in de service).
-    private readonly ComboBox _videomodel = Onderdelen.Keuze("Videomodel",
-        [.. Onderdelen.Videomodellen, ("comfy_a14b", "Wan 2.2 A14B via ComfyUI - beste beweging, trager")], "wan");
+    // Videomodel is altijd Wan 2.2 A14B via ComfyUI: het animeren per scène gaat via de broker naar ComfyUI (zie comfy_via_broker.py in de service).
+    private readonly ComboBox _kwaliteit = Onderdelen.Keuze("Kwaliteit van de beweging", Onderdelen.Kwaliteiten, "snel");
 
-    /// <summary>Alleen bij A14B: tussenbeelden (RIFE), zodat de film 32 in plaats van 16 beelden per seconde heeft.</summary>
-    private readonly CheckBox _vloeiend = new() { Content = "Vloeiend (32 beelden per seconde)", IsChecked = true, Visibility = Visibility.Collapsed };
+    /// <summary>Tussenbeelden (RIFE), zodat de film 32 in plaats van 16 beelden per seconde heeft.</summary>
+    private readonly CheckBox _vloeiend = new() { Content = "Vloeiend (32 beelden per seconde)", IsChecked = true };
 
-    /// <summary>Alleen bij A14B met eigen beeld per scène: elke scène eindigt op het sleutelbeeld van de volgende (begin- en eindbeeld).</summary>
+    /// <summary>Alleen met eigen beeld per scène: elke scène eindigt op het sleutelbeeld van de volgende (begin- en eindbeeld).</summary>
     private readonly CheckBox _naarVolgend = new() { Content = "Naar volgend sleutelbeeld", IsChecked = true, Visibility = Visibility.Collapsed };
     private readonly ComboBox _consistentie = Onderdelen.Keuze("Personages gelijk houden", [("tekst", "Alleen tekst"), ("eerste", "Zelfde als scène 1"), ("eigen", "Eigen voorbeeldbeeld")], "eerste");
     private readonly ComboBox _gelijkenis = Onderdelen.Keuze("Gelijkenis", [("0.3", "Licht"), ("0.45", "Normaal"), ("0.6", "Sterk")], "0.45");
@@ -105,6 +104,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     private readonly Canvas _tijdlijn = new() { Height = 96 };
     private readonly ScrollViewer _tijdlijnScroll;
     private readonly Button _maak;
+    private readonly Button _voorvertoning;
     private readonly Button _stop;
     private readonly Button _speelKlaar;
     private readonly Button _toonFilm;
@@ -165,7 +165,11 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         };
         _tijdlijnScroll.SizeChanged += (_, _) => Teken();
 
-        _maak = Bouw.Knop("Maak film", async (_, _) => await MaakFilmAsync());
+        _maak = Bouw.Knop("Maak film", async (_, _) => await MaakFilmAsync(alleenVoorvertoning: false));
+        ToolTipService.SetToolTip(_maak, "Maakt de scènes af en voegt ze samen. Scènes met een voorvertoning worden vanaf die voorvertoning afgemaakt: dezelfde beweging, hetzelfde kader.");
+        _voorvertoning = Bouw.Knop("Voorvertoning", async (_, _) => await MaakFilmAsync(alleenVoorvertoning: true), "AccentBrushLight");
+        ToolTipService.SetToolTip(_voorvertoning, "Eerst van elke scène een voorvertoning (de eerste helft van het rekenwerk, nog grof). Bevalt een scène niet: "
+                                                  + "'Deze scène opnieuw' bij stap 2 en nog eens Voorvertoning. Maak film maakt daarna precies deze scènes af. Alleen bij 'Eigen beeld per scène'.");
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
         _speelKlaar = Bouw.Knop("Speel wat klaar is", (_, _) => SpeelKlaar(), "AccentBrushLight");
         ToolTipService.SetToolTip(_speelKlaar, "Speelt de scènes die al klaar zijn achter elkaar af, ook terwijl de film nog gemaakt wordt.");
@@ -178,7 +182,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             Spacing = 12,
             Children =
             {
-                Onderdelen.Knoppen(_maak, _stop, _speelKlaar, _toonFilm, _inMap),
+                Onderdelen.Knoppen(_voorvertoning, _maak, _stop, _speelKlaar, _toonFilm, _inMap),
                 Bouw.Kop("EERDER GEMAAKTE FILMS"),
                 _galerijMelding,
                 _galerij,
@@ -219,8 +223,8 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         _modus.SelectionChanged += (_, _) => VernieuwStappen();
         ToolTipService.SetToolTip(_beeldstijl, "Hoe de beelden eruitzien. Realistisch vraagt het model nadrukkelijk om géén tekening of illustratie.");
         ToolTipService.SetToolTip(_beeldmodel, "Welk model de beelden maakt (sleutelbeelden en cast). FLUX is snel, maar houdt spelers en plekken niet gelijk (geen cast-gelijkenis).");
-        ToolTipService.SetToolTip(_videomodel, "Wan 2.2 snel is hetzelfde model in 3 stappen: vele malen sneller, soms iets minder fijn - handig om eerst het hele verhaal te bekijken. "
-                                               + "Wan 2.2 A14B via ComfyUI houdt het startbeeld het best vast en beweegt het mooist; de broker houdt ComfyUI zolang de film loopt geladen (taalmodelvragen wachten dan).");
+        ToolTipService.SetToolTip(_kwaliteit, "De scènes komen altijd van Wan 2.2 A14B via ComfyUI. Snel: 4 stappen (Lightning). Goed: de eerste helft zonder Lightning en met guidance - "
+                                              + "levendiger beweging, ongeveer twee keer zo lang. De broker houdt ComfyUI zolang de film loopt geladen (taalmodelvragen wachten dan).");
         ToolTipService.SetToolTip(_gelijkenis, "Hoe sterk een nieuw beeld op het voorbeeld moet lijken. Sterker = meer hetzelfde personage, maar ook meer van de achtergrond van het voorbeeld.");
 
         _voorbeeldRij.Children.Add(Bouw.Knop("Voorbeeldbeeld kiezen", async (_, _) =>
@@ -240,19 +244,18 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         Bouw.Zet(instellingen, _modus, 1, 1);
         Bouw.Zet(instellingen, _overgang, 2, 0);
         Bouw.Zet(instellingen, _beeldmodel, 2, 1);
-        Bouw.Zet(instellingen, _videomodel, 3, 0);
+        Bouw.Zet(instellingen, _kwaliteit, 3, 0);
         Bouw.Zet(instellingen, new StackPanel { Children = { _vloeiend, _naarVolgend }, VerticalAlignment = VerticalAlignment.Bottom }, 3, 1);
-        ToolTipService.SetToolTip(_vloeiend, "Alleen bij A14B: RIFE rekent tussenbeelden uit, zodat de film 32 in plaats van 16 beelden per seconde heeft.");
-        ToolTipService.SetToolTip(_naarVolgend, "Alleen bij A14B met eigen beeld per scène: elke scène loopt van zijn eigen sleutelbeeld naar dat van de volgende scène, zodat de scènes op elkaar aansluiten. De laatste scène heeft alleen een beginbeeld.");
-        void ToonA14b()
+        ToolTipService.SetToolTip(_vloeiend, "RIFE rekent tussenbeelden uit, zodat de film 32 in plaats van 16 beelden per seconde heeft.");
+        ToolTipService.SetToolTip(_naarVolgend, "Alleen met eigen beeld per scène: elke scène loopt van zijn eigen sleutelbeeld naar dat van de volgende scène, zodat de scènes op elkaar aansluiten. De laatste scène heeft alleen een beginbeeld.");
+        void ToonModus()
         {
-            var a14b = Onderdelen.Gekozen(_videomodel) == "comfy_a14b";
-            _vloeiend.Visibility = a14b ? Visibility.Visible : Visibility.Collapsed;
-            _naarVolgend.Visibility = a14b && Onderdelen.Gekozen(_modus) == "sleutelbeelden" ? Visibility.Visible : Visibility.Collapsed;
+            var eigen = Onderdelen.Gekozen(_modus) == "sleutelbeelden";
+            _naarVolgend.Visibility = eigen ? Visibility.Visible : Visibility.Collapsed;
+            _voorvertoning.IsEnabled = eigen && !_bezig;
         }
 
-        _videomodel.SelectionChanged += (_, _) => ToonA14b();
-        _modus.SelectionChanged += (_, _) => ToonA14b();
+        _modus.SelectionChanged += (_, _) => ToonModus();
         Bouw.Zet(instellingen, _consistentie, 4, 0);
         Bouw.Zet(instellingen, _gelijkenis, 4, 1);
         var links = new StackPanel { Spacing = 16, Children = { instellingen, _stijlTip, _voorbeeldRij, _controleer } };
@@ -551,10 +554,15 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             MaakOngeldig(_scenes[i]);
         }
 
+        // Opnieuw = een andere uitkomst: nieuwe seed, en de voorvertoning van deze scène geldt niet meer.
+        var scene = _scenes[_gekozen];
+        scene.Seed = null;
+        scene.Voorvertoning = scene.Tussenstand = scene.Vingerafdruk = null;
+
         Teken();
         _status.Text = tot - _gekozen > 1
             ? $"Scène {_gekozen + 1} t/m {tot} worden bij 'Maak film' opnieuw gemaakt (doorlopend)."
-            : $"Scène {_gekozen + 1} wordt bij 'Maak film' opnieuw gemaakt.";
+            : $"Scène {_gekozen + 1} wordt bij 'Voorvertoning' of 'Maak film' opnieuw gemaakt, met een andere seed.";
     }
 
     // ---------------------------------------------------------------- tijdlijn
@@ -594,6 +602,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             var (achtergrond, tekst) = scene.Status switch
             {
                 "klaar" => ("HealthOkBrush", "AccentForegroundBrush"),
+                "voorvertoning" => ("AccentBrushLight", "TextPrimaryBrush"),
                 "mislukt" => ("HealthErrorBrush", "AccentForegroundBrush"),
                 _ => ("BackgroundBrush", "TextPrimaryBrush"),
             };
@@ -736,7 +745,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             Soort = soort,
             Breedte = int.Parse(formaat[0], Bouw.Nl),
             Hoogte = int.Parse(formaat[1], Bouw.Nl),
-            Videomodel = Onderdelen.Gekozen(_videomodel),
+            Kwaliteit = Onderdelen.Gekozen(_kwaliteit),
             Tussenbeelden = _vloeiend.IsChecked == true ? 2 : 1,
             NaarVolgend = _naarVolgend.IsChecked == true,
             Modus = Onderdelen.Gekozen(_modus),
@@ -765,6 +774,9 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         Bestand = s.Bestand,
         Status = s.Status,
         Seed = s.Seed,
+        Voorvertoning = s.Voorvertoning,
+        Tussenstand = s.Tussenstand,
+        Vingerafdruk = s.Vingerafdruk,
         Voortgang = s.Voortgang,
         Sleutel = s.Sleutel,
         Opnieuw = s.Opnieuw,
@@ -778,8 +790,14 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
 
     // ---------------------------------------------------------------- film maken
 
-    private async Task MaakFilmAsync()
+    private async Task MaakFilmAsync(bool alleenVoorvertoning)
     {
+        if (alleenVoorvertoning && Onderdelen.Gekozen(_modus) != "sleutelbeelden")
+        {
+            _status.Text = "Een voorvertoning van alle scènes kan alleen bij 'Eigen beeld per scène': bij Doorlopend begint elke scène op het einde van de vorige, afgemaakte scène.";
+            return;
+        }
+
         if (_scenes.Any(s => string.IsNullOrWhiteSpace(s.Gebeurt) && string.IsNullOrWhiteSpace(s.Beeld)))
         {
             _status.Text = "Elke scène heeft een omschrijving nodig ('Wat gebeurt er?' bij stap 2).";
@@ -811,7 +829,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
                 return;
             }
 
-            await RunFilmAsync(klok);
+            await RunFilmAsync(klok, alleenVoorvertoning);
         }
         catch (Exception fout)
         {
@@ -826,13 +844,15 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     }
 
     /// <summary>Stuurt de hele film naar de service en volgt de voortgang. Goedgekeurde sleutelbeelden en gemaakte scènes worden hergebruikt.</summary>
-    private async Task RunFilmAsync(Stopwatch klok)
+    private async Task RunFilmAsync(Stopwatch klok, bool alleenVoorvertoning)
     {
-        _status.Text = "Film starten…";
-        _kop.Text = "FILM STARTEN";
-        _jobId = await Beeldservice.StartAsync(Opdracht("film"), new Progress<string>(t => _status.Text = t));
+        _status.Text = alleenVoorvertoning ? "Voorvertoning starten…" : "Film starten…";
+        _kop.Text = alleenVoorvertoning ? "VOORVERTONING STARTEN" : "FILM STARTEN";
+        var opdracht = Opdracht("film");
+        opdracht.AlleenVoorvertoning = alleenVoorvertoning;
+        _jobId = await Beeldservice.StartAsync(opdracht, new Progress<string>(t => _status.Text = t));
         _stop.IsEnabled = true;
-        App.AppLog.Schrijf("imagefunn", $"Film maken: {_scenes.Count} scènes ({Onderdelen.Gekozen(_videomodel)})");
+        App.AppLog.Schrijf("imagefunn", $"Film {(alleenVoorvertoning ? "voorvertoning" : "maken")}: {_scenes.Count} scènes (A14B {Onderdelen.Gekozen(_kwaliteit)})");
 
         var teDoen = _scenes.Count(s => string.IsNullOrEmpty(s.Bestand));
         _klaarGezien = _scenes.Select((s, i) => (s, i)).Where(x => !string.IsNullOrEmpty(x.s.Bestand)).Select(x => x.i).ToHashSet();
@@ -845,9 +865,18 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         {
             var stand = await Beeldservice.StatusAsync(_jobId);
             Overnemen(stand);
-            _speelKlaar.IsEnabled = _scenes.Any(s => !string.IsNullOrEmpty(s.Bestand));
+            _speelKlaar.IsEnabled = _scenes.Any(HeeftClip);
             await ToonVoortgangAsync(stand, klok, sceneKlok, klaarBegin, teDoen);
             Teken();
+
+            if (stand.IsKlaar && alleenVoorvertoning)
+            {
+                _status.Text = $"Voorvertoning klaar in {klok.Elapsed:h\\:mm\\:ss}. Bekijk de scènes (Speel wat klaar is). Bevalt een scène niet: 'Deze scène opnieuw' bij stap 2 "
+                               + "en nog eens Voorvertoning. Alles goed: Maak film maakt precies deze scènes af.";
+                App.AppLog.Schrijf("imagefunn", $"Film: voorvertoning klaar in {klok.Elapsed:h\\:mm\\:ss}");
+                SpeelKlaar();
+                return;
+            }
 
             if (stand.IsKlaar && stand.Bestand is { } film)
             {
@@ -883,6 +912,9 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             _scenes[i].Status = stand.Scenes[i].Status;
             _scenes[i].Bestand = stand.Scenes[i].Bestand;
             _scenes[i].Seed = stand.Scenes[i].Seed;
+            _scenes[i].Voorvertoning = stand.Scenes[i].Voorvertoning;
+            _scenes[i].Tussenstand = stand.Scenes[i].Tussenstand;
+            _scenes[i].Vingerafdruk = stand.Scenes[i].Vingerafdruk;
             _scenes[i].Voortgang = stand.Scenes[i].Voortgang;
             _scenes[i].Sleutel = stand.Scenes[i].Sleutel;
         }
@@ -898,6 +930,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         }
 
         _maak.IsEnabled = !bezig;
+        _voorvertoning.IsEnabled = !bezig && Onderdelen.Gekozen(_modus) == "sleutelbeelden";
         _stop.IsEnabled = false;
         _voortgang.IsIndeterminate = false;
         if (bezig)
@@ -907,7 +940,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         }
 
         _toonFilm.IsEnabled = _inMap.IsEnabled = !bezig && _filmBestand is not null;
-        _speelKlaar.IsEnabled = _scenes.Any(s => !string.IsNullOrEmpty(s.Bestand));
+        _speelKlaar.IsEnabled = _scenes.Any(HeeftClip);
         ToonScene();
     }
 
@@ -949,15 +982,16 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             sceneKlok.Start();
         }
 
-        var faseNr = fase == "sleutelbeelden" ? 1 : fase is "model" or "scenes" ? 2 : fase is "samenvoegen" or "klaar" ? 3 : 0;
+        var faseNr = fase == "sleutelbeelden" ? 1 : fase is "model" or "scenes" or "voorvertoning" ? 2 : fase is "samenvoegen" or "klaar" ? 3 : 0;
         _fase.Text = string.Join("  ›  ", new[] { "1 Sleutelbeelden", "2 Scènes animeren", "3 Samenvoegen" }.Select((t, i) => i + 1 == faseNr ? t.ToUpper(Bouw.Nl) : t));
 
         _kop.Text = (fase switch
         {
             "sleutelbeelden" => "Sleutelbeelden maken",
-            "model" => "Videomodel laden",
+            "model" => "ComfyUI starten",
             "scenes" when actief >= 0 => $"Scène {actief + 1} van {n}: {_scenes[actief].Titel}",
             "scenes" => $"Scène {Math.Min(n, klaarNu + 1)} van {n}",
+            "voorvertoning" => "Voorvertoning klaar",
             "samenvoegen" => "Film samenvoegen",
             "klaar" => "Film klaar",
             _ => "Bezig…",
@@ -1005,6 +1039,14 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
                 if (!_handmatig)
                 {
                     await SpeelAsync(clip, $"Scène {i + 1} is klaar");
+                }
+            }
+            else if (_scenes[i].Status == "voorvertoning" && _scenes[i].Voorvertoning is { } grof && _klaarGezien.Add(i))
+            {
+                _clipInRun = true;
+                if (!_handmatig)
+                {
+                    await SpeelAsync(grof, $"Voorvertoning van scène {i + 1}");
                 }
             }
         }
@@ -1075,7 +1117,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
 
     private async Task VolgendeVanLijstAsync()
     {
-        var klaar = _scenes.Select((s, i) => (s, i)).Where(x => x.s.Bestand is { } f && File.Exists(f)).ToList();
+        var klaar = _scenes.Select((s, i) => (s, i)).Where(x => HeeftClip(x.s)).ToList();
         if (klaar.Count == 0)
         {
             _afspeellijst = false;
@@ -1085,8 +1127,14 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
 
         _lijstIndex = (_lijstIndex + 1) % klaar.Count;
         var (scene, nummer) = klaar[_lijstIndex];
-        await SpeelAsync(scene.Bestand!, $"Scène {nummer + 1} van {_scenes.Count}: {scene.Titel}");
+        var af = scene.Bestand is { } f && File.Exists(f);
+        await SpeelAsync(af ? scene.Bestand! : scene.Voorvertoning!,
+            $"Scène {nummer + 1} van {_scenes.Count}{(af ? "" : " (voorvertoning)")}: {scene.Titel}");
     }
+
+    /// <summary>Is er van deze scène iets af te spelen: de afgemaakte scène, of anders een voorvertoning?</summary>
+    private static bool HeeftClip(FilmScene s) =>
+        (s.Bestand is { } f && File.Exists(f)) || (s.Voorvertoning is { } v && File.Exists(v));
 
     private async Task ToonFilmAsync()
     {
@@ -1166,7 +1214,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         Onderdelen.Kies(_modus, taak.Modus);
         Onderdelen.Kies(_overgang, taak.Overgang);
         Onderdelen.Kies(_formaat, $"{taak.Breedte}x{taak.Hoogte}");
-        Onderdelen.Kies(_videomodel, taak.Videomodel);
+        Onderdelen.Kies(_kwaliteit, taak.Kwaliteit);
         Onderdelen.Kies(_beeldmodel, taak.Beeldmodel);
         Selecteer(0);
     }
@@ -1243,11 +1291,11 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
 
         public string Overgang { get; set; } = "zacht";
 
-        public string Videomodel { get; set; } = "wan";
+        public string Kwaliteit { get; set; } = "snel";
 
         public string Beeldmodel { get; set; } = "realvis";
 
-        public string Formaat { get; set; } = "704x480";
+        public string Formaat { get; set; } = "832x480";
 
         public string Beeldstijl { get; set; } = "realistisch";
 
@@ -1271,7 +1319,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             Stijl = _stijl.Text,
             Modus = Onderdelen.Gekozen(_modus),
             Overgang = Onderdelen.Gekozen(_overgang),
-            Videomodel = Onderdelen.Gekozen(_videomodel),
+            Kwaliteit = Onderdelen.Gekozen(_kwaliteit),
             Beeldmodel = Onderdelen.Gekozen(_beeldmodel),
             Formaat = Onderdelen.Gekozen(_formaat),
             Beeldstijl = Onderdelen.Gekozen(_beeldstijl),
@@ -1310,7 +1358,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             _stijl.Text = verhaal.Stijl;
             Onderdelen.Kies(_modus, verhaal.Modus);
             Onderdelen.Kies(_overgang, verhaal.Overgang);
-            Onderdelen.Kies(_videomodel, verhaal.Videomodel);
+            Onderdelen.Kies(_kwaliteit, verhaal.Kwaliteit);
             Onderdelen.Kies(_beeldmodel, verhaal.Beeldmodel);
             Onderdelen.Kies(_formaat, verhaal.Formaat);
             Onderdelen.Kies(_beeldstijl, verhaal.Beeldstijl);

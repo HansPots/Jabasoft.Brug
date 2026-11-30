@@ -1,3 +1,4 @@
+using Jabasoft.Brug.App.Diensten;
 using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
@@ -458,6 +459,13 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
     private async Task StopAsync()
     {
+        if (_kontextTaak is { } comfy)
+        {
+            _stop.IsEnabled = false;
+            _status.Text = await ComfyApi.AnnuleerAsync(comfy) ? "Stoppen…" : "Stoppen mislukt: de broker kent de taak niet (meer).";
+            return;
+        }
+
         if (_lopend is null)
         {
             return;
@@ -477,7 +485,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
     private void ZetBezig(bool bezig)
     {
-        _maak.IsEnabled = _verbeterKnop.IsEnabled = _stijlKnop.IsEnabled = _pasToe.IsEnabled = _verwerk.IsEnabled = !bezig;
+        _maak.IsEnabled = _verbeterKnop.IsEnabled = _stijlKnop.IsEnabled = _pasToe.IsEnabled = _verwerk.IsEnabled = _kontextKnop.IsEnabled = !bezig;
         _voortgang.Value = 0;
         _voortgang.Visibility = bezig ? Visibility.Visible : Visibility.Collapsed;
     }

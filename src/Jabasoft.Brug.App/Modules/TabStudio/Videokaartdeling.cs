@@ -98,7 +98,7 @@ public static class Videokaartdeling
     }
 
     private static async Task<bool> BeeldBezigAsync() =>
-        await Beeldservice.GezondheidAsync().ConfigureAwait(false) is { } gezond && (gezond.ModelGeladen || gezond.VideoModelGeladen);
+        await Beeldservice.GezondheidAsync().ConfigureAwait(false) is { } gezond && gezond.ModelGeladen;
 
     private static async Task HervatOnzePauzeAsync()
     {

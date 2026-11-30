@@ -144,7 +144,7 @@ public static class Beeldservice
     public static async Task MaakRuimteVoorTaalmodelAsync()
     {
         var gezond = await GezondheidAsync().ConfigureAwait(false);
-        if (gezond is null || !(gezond.ModelGeladen || gezond.VideoModelGeladen))
+        if (gezond is null || !gezond.ModelGeladen)
         {
             return;
         }
@@ -244,8 +244,6 @@ public static class Beeldservice
             return false;
         }
 
-        var wilBeeld = opdracht.Soort != "video";
-        var wilVideo = opdracht.Soort is "video" or "film";
         var beeldmodel = string.IsNullOrEmpty(opdracht.Beeldmodel) ? gezond.Model : opdracht.Beeldmodel;
 
         // Bijsturen kan niet met FLUX.1-schnell: de service gebruikt dan RealVisXL.
@@ -254,8 +252,7 @@ public static class Beeldservice
             beeldmodel = "realvis";
         }
 
-        return gezond.ModelGeladen && (!wilBeeld || gezond.BeeldModel != beeldmodel)
-               || gezond.VideoModelGeladen && (!wilVideo || gezond.VideoModel != opdracht.Videomodel);
+        return gezond.ModelGeladen && gezond.BeeldModel != beeldmodel;
     }
 
     // ---------------------------------------------------------------- starten

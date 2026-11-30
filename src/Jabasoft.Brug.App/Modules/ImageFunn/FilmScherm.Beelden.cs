@@ -39,7 +39,7 @@ public sealed partial class FilmScherm
         [
             Bouw.Knop("Maak sleutelbeelden", async (_, _) => await BeeldenMaakAsync()),
             Bouw.Knop("Pas opmerkingen toe en maak opnieuw", async (_, _) => await NogmaalsAsync(), "AccentBrushLight"),
-            Bouw.Knop("Goedkeuren en animeren", async (_, _) => await GoedkeurenAsync()),
+            Bouw.Knop("Goedkeuren en voorvertoning", async (_, _) => await GoedkeurenAsync()),
             Bouw.Knop("◀ Cast", (_, _) => ToonTab(2), "AccentBrushLight"),
             Bouw.Knop("Naar de film ▶", (_, _) => ToonTab(4), "AccentBrushLight"),
         ];
@@ -389,7 +389,8 @@ public sealed partial class FilmScherm
         ZetBezig(true);
         try
         {
-            await RunFilmAsync(Stopwatch.StartNew());
+            // Eigen beeld per scène: eerst de voorvertoning van alle scènes; Maak film maakt ze daarna af. Doorlopend kan dat niet.
+            await RunFilmAsync(Stopwatch.StartNew(), alleenVoorvertoning: Onderdelen.Gekozen(_modus) == "sleutelbeelden");
         }
         catch (Exception fout)
         {

@@ -81,6 +81,7 @@ public sealed partial class TekstNaarBeeld
                 _gebied,
                 _penseelRij,
                 _pasToe,
+                MaakKontextDeel(),
                 Bouw.Kop("AANWIJZINGEN"),
                 _aanwijzingen,
                 Bouw.Kop("VERSIES"),
