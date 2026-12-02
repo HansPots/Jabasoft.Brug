@@ -85,6 +85,37 @@ public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
             }
         };
         KeyboardAccelerators.Add(plakken);
+
+        Loaded += async (_, _) => await HaalVerborgenWegAsync();
+    }
+
+    /// <summary>Zit het beeld dat hier staat intussen in een uitgezette groep (ImageFunn › Content), dan gaat het weg.</summary>
+    private async Task HaalVerborgenWegAsync()
+    {
+        if (_pad is null)
+        {
+            return;
+        }
+
+        bool weg;
+        try
+        {
+            weg = (await Inhoudsopslag.VerborgenAsync()).IsVerborgen(_pad);
+        }
+        catch (Exception)
+        {
+            weg = true; // niet na te gaan: liever niet tonen
+        }
+
+        if (weg)
+        {
+            _pad = null;
+            _beeld.Source = null;
+            _beeldTekst.Visibility = Visibility.Visible;
+            _resultaat.Text = "";
+            _kopieer.IsEnabled = _naarBeeld.IsEnabled = false;
+            _status.Text = "Klaar.";
+        }
     }
 
     public async Task OntvangAsync(string pad)

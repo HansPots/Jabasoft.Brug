@@ -15,9 +15,9 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// verschil: alles wat de service maakt, komt in de gegevensmap van de Brug
 /// (ImageFunn\uitvoer), en zijn log in ImageFunn\service.log.
 ///
-/// Tot fase 5 praat de Brug hier rechtstreeks mee (poort 5330) en maakt hij
-/// zelf de taalmodellen uit het videogeheugen los; daarna gaat dit via de
-/// GPU-beurt van de broker.
+/// De Brug praat rechtstreeks met de service (poort 5330), maar een opdracht
+/// begint pas als de broker de beurt op de videokaart geeft (zie
+/// <see cref="Beeldbeurt"/>); de broker volgt hem daarna zelf.
 /// </summary>
 public static class Beeldservice
 {
@@ -58,24 +58,63 @@ public static class Beeldservice
 
     // ---------------------------------------------------------------- opdrachten
 
-    /// <summary>Start een opdracht en geeft het job-id terug. Maakt eerst het videogeheugen vrij en start de service zo nodig.</summary>
-    public static async Task<string> StartAsync(BeeldOpdracht opdracht, IProgress<string>? melding = null)
+    /// <summary>
+    /// Start een opdracht en geeft het job-id terug. Wacht eerst op de beurt op de videokaart bij de broker
+    /// (<see cref="Beeldbeurt"/>), maakt het videogeheugen vrij en start de service zo nodig. <paramref name="stop"/>
+    /// breekt het wachten af; is de opdracht al geplaatst, dan wordt hij meteen gestopt.
+    /// </summary>
+    public static async Task<string> StartAsync(BeeldOpdracht opdracht, IProgress<string>? melding = null, CancellationToken stop = default)
     {
-        melding?.Report("Videogeheugen vrijmaken…");
-        await TabStudio.Videokaartdeling.BeeldBegintAsync().ConfigureAwait(false);
-        await Taalmodellen.OntlaadAsync().ConfigureAwait(false);
-        await HerstartBijAnderModelAsync(opdracht, melding).ConfigureAwait(false);
-
-        return await MetHerstelAsync(async () =>
+        var model = string.IsNullOrEmpty(opdracht.Beeldmodel) ? "standaardmodel" : opdracht.Beeldmodel;
+        var beurt = await Beeldbeurt.WachtAsync(Onderdeel(opdracht), model, melding, stop).ConfigureAwait(false);
+        string jobId;
+        try
         {
-            using var antwoord = await Http.PostAsJsonAsync("/jobs", opdracht, Json).ConfigureAwait(false);
-            await ControleerAsync(antwoord).ConfigureAwait(false);
-            var lijf = await antwoord.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
-            return lijf.TryGetProperty("job_id", out var id) && id.GetString() is { Length: > 0 } jobId
-                ? jobId
-                : throw new BeeldserviceFout("De beeldservice gaf geen job-id terug.");
-        }, melding).ConfigureAwait(false);
+            melding?.Report("Videogeheugen vrijmaken…");
+            await TabStudio.Videokaartdeling.BeeldBegintAsync().ConfigureAwait(false);
+            await Taalmodellen.OntlaadAsync().ConfigureAwait(false);
+            await HerstartBijAnderModelAsync(opdracht, melding).ConfigureAwait(false);
+
+            // Ook een draaiende service controleren: een film heeft de code van nu nodig om de kaart terug te geven.
+            if (await ZorgDatHijDraaitAsync(melding).ConfigureAwait(false) is { } startFout)
+            {
+                throw new BeeldserviceFout(startFout);
+            }
+
+            jobId = await MetHerstelAsync(async () =>
+            {
+                using var antwoord = await Http.PostAsJsonAsync("/jobs", opdracht, Json).ConfigureAwait(false);
+                await ControleerAsync(antwoord).ConfigureAwait(false);
+                var lijf = await antwoord.Content.ReadFromJsonAsync<JsonElement>().ConfigureAwait(false);
+                return lijf.TryGetProperty("job_id", out var id) && id.GetString() is { Length: > 0 } nieuw
+                    ? nieuw
+                    : throw new BeeldserviceFout("De beeldservice gaf geen job-id terug.");
+            }, melding).ConfigureAwait(false);
+        }
+        catch
+        {
+            await Beeldbeurt.KlaarAsync(beurt).ConfigureAwait(false);
+            throw;
+        }
+
+        if (!await Beeldbeurt.MeldOpdrachtAsync(beurt, jobId).ConfigureAwait(false) || stop.IsCancellationRequested)
+        {
+            await StopAsync(jobId).ConfigureAwait(false);
+        }
+
+        return jobId;
     }
+
+    /// <summary>Hoe de opdracht in Nu bezig heet.</summary>
+    private static string Onderdeel(BeeldOpdracht opdracht) => opdracht.Soort switch
+    {
+        "cast" => "Film: cast",
+        "sleutelbeelden" => "Film: sleutelbeelden",
+        "film" => "Film",
+        _ when opdracht.Vergroot => "Beeld vergroten",
+        _ when opdracht.BronBeeld is not null => "Beeld bijsturen",
+        _ => "Nieuw beeld",
+    };
 
     /// <summary>De stand van een opdracht. Blijft de service onbereikbaar, dan is hij tijdens de opdracht gestopt.</summary>
     public static async Task<BeeldJobStatus> StatusAsync(string jobId)

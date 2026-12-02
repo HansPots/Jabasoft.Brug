@@ -253,6 +253,35 @@ public static class BrugDatabase
         CREATE INDEX IX_Meetrondes_Project ON aistudio.Meetrondes (Project);
         GO
         """ + "\n" + Triggers("aistudio", ("Meetvragen", "Id"), ("Meetrondes", "Id")),
+
+        // 6: ImageFunn › Content - groepen en labels bij de gemaakte beelden en video's. Pad is relatief aan de
+        // uitvoermap van ImageFunn. Een item zit in hooguit één groep (rij in Indeling) en heeft nul of meer labels.
+        // Zichtbaar = 0: de andere ImageFunn-schermen tonen de inhoud van die groep niet.
+        """
+        CREATE SCHEMA imagefunn;
+        GO
+        CREATE TABLE imagefunn.Groepen (
+            Id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Groepen PRIMARY KEY,
+            Naam         NVARCHAR(100) NOT NULL CONSTRAINT UQ_Groepen_Naam UNIQUE,
+            Zichtbaar    BIT NOT NULL CONSTRAINT DF_Groepen_Zichtbaar DEFAULT 1,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Groepen_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Groepen_Updated DEFAULT SYSUTCDATETIME());
+
+        CREATE TABLE imagefunn.Indeling (
+            Pad          NVARCHAR(300) NOT NULL CONSTRAINT PK_Indeling PRIMARY KEY,
+            GroepId      INT NOT NULL CONSTRAINT FK_Indeling_Groepen REFERENCES imagefunn.Groepen (Id) ON DELETE CASCADE,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Indeling_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Indeling_Updated DEFAULT SYSUTCDATETIME());
+        CREATE INDEX IX_Indeling_Groep ON imagefunn.Indeling (GroepId);
+
+        CREATE TABLE imagefunn.Labels (
+            Pad          NVARCHAR(300) NOT NULL,
+            Label        NVARCHAR(100) NOT NULL,
+            CreatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Labels_Created DEFAULT SYSUTCDATETIME(),
+            UpdatedAtUtc DATETIME2 NOT NULL CONSTRAINT DF_Labels_Updated DEFAULT SYSUTCDATETIME(),
+            CONSTRAINT PK_Labels PRIMARY KEY (Pad, Label));
+        GO
+        """ + "\n" + Triggers("imagefunn", ("Groepen", "Id"), ("Indeling", "Pad")),
     ];
 
     /// <summary>Per tabel een trigger die UpdatedAtUtc bijhoudt bij elke wijziging, als losse batches (GO ertussen).</summary>

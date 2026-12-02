@@ -33,6 +33,24 @@ public static class Promptschrijver
         "Keep any style the user mentions (for example watercolour or photo), but do NOT invent a style of your own: the style is added separately. Do not add new subjects. " +
         "Output ONLY the prompt: no quotes, no explanation, no line breaks.";
 
+    // Pony Diffusion XL is op booru-tags getraind (komma's, korte woorden) en leest geen lopende zinnen goed. De score-tags
+    // (score_9, score_8_up...) zet de beeldservice er zelf voor, dus die laat het model weg.
+    private const string PonyInstructie =
+        "You write prompts for Pony Diffusion XL, an anime/cartoon text-to-image model trained on booru tags. The user describes " +
+        "an image in any language. Translate it to English and write it as a comma-separated list of short tags, at most {0} tags " +
+        "(for example: 1girl, solo, red hair, school uniform, standing, looking at viewer, cherry blossoms, sunset, from side). " +
+        "Keep EVERY element the user mentions, including counts and relative positions (for example 2boys, behind, holding). " +
+        "Put the subjects first, then pose and clothing, then setting, lighting and composition. Keep any style the user mentions. " +
+        "Do NOT write score_ tags, rating tags or full sentences, and do not add new subjects. " +
+        "Output ONLY the tags: no quotes, no explanation, no line breaks.";
+
+    private const string PonyBewerkInstructie =
+        "You edit a prompt for Pony Diffusion XL, a text-to-image model trained on booru tags. The user gives the ORIGINAL " +
+        "comma-separated tag prompt of an existing image and a CHANGE REQUEST in any language. There can be several change " +
+        "requests, one per line: apply ALL of them. Return the complete UPDATED prompt as comma-separated short tags, at most {0} " +
+        "tags, with the changes applied and everything else kept as it was. Keep the existing tags in their order and do not add " +
+        "score_ tags. Output ONLY the tags: no quotes, no explanation, no line breaks.";
+
     private const string BewerkInstructie =
         "You edit a prompt for a text-to-image model. The user gives the ORIGINAL English prompt of an existing image and a " +
         "CHANGE REQUEST in any language (for example: make the person a bit bigger, or add a red bicycle in the background). " +
@@ -64,6 +82,7 @@ public static class Promptschrijver
     /// FLUX en Z-Image lezen er 256 of meer, daar mag het ruimer.
     /// </summary>
     public static int MaxWoorden(string beeldmodel, Promptsoort soort) =>
+        beeldmodel == "pony" ? (soort == Promptsoort.Bewerk ? 35 : 30) : // tags, na de score-tags die de service voorzet
         beeldmodel is "flux" or "fluxdev" or "zimage" ? (soort == Promptsoort.Bewerk ? 90 : 70) : (soort == Promptsoort.Bewerk ? 45 : 40);
 
     /// <summary>
@@ -79,7 +98,13 @@ public static class Promptschrijver
             Promptsoort.Scene => SceneInstructie,
             _ => Instructie,
         };
-        if (beeldmodel is not null && soort is Promptsoort.Beeld or Promptsoort.Bewerk)
+        if (beeldmodel == "pony" && soort is Promptsoort.Beeld or Promptsoort.Bewerk)
+        {
+            instructie = string.Format(
+                soort == Promptsoort.Bewerk ? PonyBewerkInstructie : PonyInstructie,
+                MaxWoorden(beeldmodel, soort));
+        }
+        else if (beeldmodel is not null && soort is Promptsoort.Beeld or Promptsoort.Bewerk)
         {
             instructie = instructie
                 .Replace("at most 70 words", $"at most {MaxWoorden(beeldmodel, soort)} words")

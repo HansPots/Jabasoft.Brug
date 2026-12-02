@@ -54,15 +54,17 @@ public sealed class NuBezig : BrokerPagina
 
         var lopend = items.Where(i => i.Status == "Bezig").ToList();
         var wachtend = items.Where(i => i.Status == "Wachtend").OrderBy(i => i.Plek).ToList();
+        // De open werkplaats staat wel in de lijst (met zijn knop), maar telt niet als werk.
+        var werk = lopend.Where(i => !i.IsWerkplaats).ToList();
 
         _band.Content = Bouw.Band(
-            ("Lopend", lopend.Count.ToString(Bouw.Nl)),
+            ("Lopend", werk.Count.ToString(Bouw.Nl)),
             ("In de wachtrij", wachtend.Count.ToString(Bouw.Nl)),
             ("Net klaar", klaar.Count.ToString(Bouw.Nl)),
-            ("Snelheid", Snelheid(lopend.FirstOrDefault()) ?? "—"));
+            ("Snelheid", Snelheid(werk.FirstOrDefault()) ?? "—"));
 
         // Alles in panelen: geen losse koppen en teksten op de achtergrond.
-        _lopendPaneel.Rechts = $"{lopend.Count}";
+        _lopendPaneel.Rechts = $"{werk.Count}";
         _lopend.Content = Lijst(lopend.Select(VraagBlok), "Er loopt nu geen vraag. Zodra een app, Goose, Hermes of Claude de broker iets vraagt, staat het hier.");
         _wachtrijPaneel.Rechts = $"{wachtend.Count}";
         _wachtrij.Content = Lijst(wachtend.Select(VraagBlok), "Niemand wacht.");
@@ -121,13 +123,20 @@ public sealed class NuBezig : BrokerPagina
         }, "TextMutedBrush");
         Bouw.Zet(inhoud, annuleer, 0, 1);
 
+        // De open werkplaats doorloopt geen stappen: alleen sinds wanneer hij open staat.
+        if (item is { IsWerkplaats: true, Status: "Bezig" })
+        {
+            kop.Children.Add(Bouw.Tekst($"open · {Bouw.Duur(nu - (item.Gestart ?? item.Aangemeld))}", "LabelStijl"));
+            return inhoud;
+        }
+
         Bouw.Zet(inhoud, new Controls.Verloop { Stap = Stap(item) }, 1, 0, 2);
 
         var velden = Bouw.Kolommen(4, 32);
         var wachttijd = (item.Gestart ?? nu) - item.Aangemeld;
         Bouw.Zet(velden, Bouw.Veld("Wachttijd", Bouw.Duur(wachttijd)), 0, 0);
         Bouw.Zet(velden, Bouw.Veld("Bezig", item.Gestart is { } start ? Bouw.Duur(nu - start) : "—"), 0, 1);
-        Bouw.Zet(velden, Bouw.Veld("Inlezen", item.Inlezen is { } inlezen ? $"{inlezen * 100:0}%" : "—"), 0, 2);
+        Bouw.Zet(velden, Bouw.Veld(item.IsRekenwerk ? "Rekenen" : "Inlezen", item.Inlezen is { } inlezen ? $"{inlezen * 100:0}%" : "—"), 0, 2);
         Bouw.Zet(velden, Bouw.Veld("Tokens uit", Bouw.Getal(item.Tokens)), 0, 3);
         Bouw.Zet(inhoud, velden, 2, 0, 2);
 
@@ -190,13 +199,14 @@ public sealed class NuBezig : BrokerPagina
     {
         "Wachtend" => 1,
         "Bezig" when item.Tokens > 0 => 4,
-        "Bezig" when item.Inlezen is not null => 3,
+        "Bezig" when item.Inlezen is not null => item.IsRekenwerk ? 4 : 3,
         "Bezig" => 2,
         _ => 4,
     };
 
     private static string FaseTekst(WachtrijItem item) => Stap(item) switch
     {
+        4 when item is { IsRekenwerk: true, Inlezen: { } deel } => $"rekenen {deel * 100:0}%",
         4 => "genereren",
         3 => $"prompt {(item.Inlezen ?? 0) * 100:0}%",
         _ => "model laden",

@@ -159,6 +159,11 @@ public sealed partial class TekstNaarBeeld
         for (var i = 0; i < versies.Count; i++)
         {
             var versie = versies[i];
+            if (_verborgen.IsVerborgen(versie.Bestand))
+            {
+                continue;
+            }
+
             var huidig = ReferenceEquals(versie, _versie);
             var knop = Bouw.Knop(i == 0 ? "Origineel" : $"Versie {i + 1}", async (_, _) =>
             {

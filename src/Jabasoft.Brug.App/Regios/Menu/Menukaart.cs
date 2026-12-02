@@ -19,6 +19,8 @@ public static class Menukaart
                 "Lopende verzoeken en de wachtrij, live vanuit de broker: wie vroeg wat, welk model, hoe lang al, en waarom iets wacht.", Fase: 3),
             new("broker.health", "Health", "",
                 "Status van broker, database, AI-server, modellen, beeldservice en GPU.", Fase: 2),
+            new("broker.systeem", "Systeem", "",
+                "Live grafieken zoals Taakbeheer: processor, GPU, geheugen en VRAM over de laatste 60 seconden.", Fase: 3),
             new("broker.tokens", "Tokens", "",
                 "Tokenverbruik: totaal, grafiek, per onderdeel en per week.", Fase: 3),
             new("broker.modellen", "Modellen", "",
@@ -41,6 +43,8 @@ public static class Menukaart
                 "Een video maken uit een omschrijving.", Fase: 4),
             new("imagefunn.film", "Film maken", "",
                 "Een verhaal in scènes, met cast, sleutelbeelden en de film.", Fase: 4),
+            new("imagefunn.content", "Content", "",
+                "Alle gemaakte beelden, video's en films in groepen en met labels; een groep uitzetten verbergt hem in de andere schermen.", Fase: 4),
         ]),
         // TabStudio is de tweede (fase 5): van audio naar gitaartab, en het leren van de snaarkeuze.
         new("tabstudio", "TabStudio", "", Kinderen:

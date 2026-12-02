@@ -160,7 +160,7 @@ public sealed class Gezondheidsbewaking : IDisposable
         return new("Broker", ":5310", Gezondheidsstand.Ok, "Online",
             [
                 ("Reactietijd", Ms(broker.Duur)),
-                ("Lopend", lijst.Count(i => i.Status == "Bezig").ToString(Nl)),
+                ("Lopend", lijst.Count(i => i.Status == "Bezig" && !i.IsWerkplaats).ToString(Nl)),
                 ("Wachtend", lijst.Count(i => i.Status == "Wachtend").ToString(Nl)),
             ]);
     }

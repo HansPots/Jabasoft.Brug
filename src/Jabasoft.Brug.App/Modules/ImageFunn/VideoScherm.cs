@@ -14,7 +14,7 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// varianten. Met een bronbeeld laat het videomodel dat beeld bewegen; zonder
 /// tekent de beeldservice eerst een beginbeeld bij de omschrijving.
 ///
-/// Videomodel is altijd Wan 2.2 A14B via ComfyUI, via de broker (die de
+/// Het videomodel is te kiezen boven Kwaliteit (nu alleen Wan 2.2 A14B via ComfyUI), via de broker (die de
 /// videokaart regelt), in twee fasen: Voorvertoning (de expert voor hoge ruis
 /// legt beweging en kader vast) en Afmaken (de expert voor lage ruis maakt
 /// precies die video af vanaf de bewaarde tussenstand). Zo is de voorvertoning
@@ -32,20 +32,34 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         ("832x480", "Liggend 832 × 480"),
         ("480x832", "Staand 480 × 832"),
         ("640x640", "Vierkant 640 × 640"),
-        ("1280x720", "Scherp liggend 1280 × 720 (veel trager)"),
+        ("1280x720", "Scherp liggend 1280 × 720 (lange rekentijd)"),
     ];
 
     /// <summary>Bij een bronbeeld volgt het formaat de verhouding van het beeld; de keuze is het aantal pixels.</summary>
     private static readonly (string Tag, string Naam)[] FormatenBeeld =
     [
         ("400000", "Normaal (±832 × 480)"),
-        ("920000", "Scherp (±1280 × 720, veel trager)"),
+        ("920000", "Scherp (±1280 × 720, lange rekentijd)"),
     ];
 
     /// <summary>De negatieve prompt van de werkstromen; telt alleen mee bij kwaliteit Goed (bij Snel is er geen guidance).</summary>
     private const string NegatiefStandaard = "static, frozen, blurry, distorted, deformed, low quality, flicker, jitter, text, watermark";
 
-    private const string Werkstroom = "wan22_a14b_i2v";
+    /// <summary>
+    /// De videomodellen in de keuzelijst: sleutel en naam. Een nieuw model testen: hier een regel bij, en bij
+    /// <see cref="Werkstromen"/> de werkstroom ervoor (Comfy\werkstromen\&lt;werkstroom&gt;_fase1.json en _fase2.json).
+    /// </summary>
+    private static readonly (string Tag, string Naam)[] Videomodellen =
+    [
+        ("comfy_a14b", "Wan 2.2 A14B (ComfyUI)"),
+    ];
+
+    /// <summary>Per videomodel het begin van de namen van zijn werkstromen (met _fase1 en _fase2 erachter).</summary>
+    private static readonly Dictionary<string, string> Werkstromen = new()
+    {
+        ["comfy_a14b"] = "wan22_a14b_i2v",
+    };
+
     private const int Fps = 16;
 
     private readonly bool _vanBeeld;
@@ -56,6 +70,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     private (int Breedte, int Hoogte)? _bronMaat;
 
     private readonly TextBox _omschrijving;
+    private readonly ComboBox _videomodel;
     private readonly ComboBox _kwaliteit;
     private readonly ComboBox _duur;
     private readonly ComboBox _formaat;
@@ -84,12 +99,15 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     private string? _lopend;
     private string? _comfyTaak;
 
+    /// <summary>Zolang het beginbeeld op zijn beurt bij de broker wacht: hiermee breekt Stop het af.</summary>
+    private CancellationTokenSource? _wachten;
+
     /// <summary>De laatste voorvertoning, met alles wat Afmaken nodig heeft om precies die video af te maken.</summary>
     private Voorvertoning? _wachtend;
 
     private sealed record Voorvertoning(
         string Prompt, string Bron, bool VanBeeld, int Breedte, int Hoogte, int Seconden, int Seed, string Kwaliteit,
-        string Negatief, string Mp4, string Tussenstand);
+        string Negatief, string Mp4, string Tussenstand, string Videomodel);
 
     public VideoScherm(bool vanBeeld)
     {
@@ -126,6 +144,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             TextWrapping = TextWrapping.Wrap,
             Height = 130,
         };
+        _videomodel = Onderdelen.Keuze("Videomodel", Videomodellen, Videomodellen[0].Tag);
         _kwaliteit = Onderdelen.Keuze("Kwaliteit", Onderdelen.Kwaliteiten, "snel");
         _duur = Onderdelen.Keuze("Duur", Onderdelen.Duren, "3");
         _formaat = Onderdelen.Keuze("Formaat", vanBeeld ? FormatenBeeld : FormatenTekst, vanBeeld ? "400000" : "832x480");
@@ -154,9 +173,10 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         ToolTipService.SetToolTip(_kwaliteit, "Snel: 4 stappen (Lightning). Goed: de eerste helft zonder Lightning en met guidance - levendiger beweging, ongeveer twee keer zo lang.");
         ToolTipService.SetToolTip(_vloeiend, "RIFE rekent tussen elk paar beelden een extra beeld uit, zodat de 16 beelden per seconde van A14B er 32 worden. Kost een paar seconden extra, alleen bij afmaken.");
         var keuzes = Bouw.Kolommen(3, 16);
-        Bouw.Zet(keuzes, _kwaliteit, 0, 0);
-        Bouw.Zet(keuzes, _duur, 0, 1);
-        Bouw.Zet(keuzes, _formaat, 0, 2);
+        Bouw.Zet(keuzes, _videomodel, 0, 0, 3);
+        Bouw.Zet(keuzes, _kwaliteit, 1, 0);
+        Bouw.Zet(keuzes, _duur, 1, 1);
+        Bouw.Zet(keuzes, _formaat, 1, 2);
         foreach (var deel in new UIElement[]
                  {
                      _omschrijving, _negatief, Onderdelen.Knoppen(_verbeterKnop), keuzes, _vloeiend,
@@ -219,8 +239,25 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     {
         try
         {
+            // Wat in een uitgezette groep zit (ImageFunn › Content) is hier niet te zien: niet in de lijst, niet in de
+            // speler en niet als bronbeeld.
+            var verborgen = await Inhoudsopslag.VerborgenAsync();
+            if (verborgen.IsVerborgen(_getoond?.Bestand))
+            {
+                MaakSpelerLeeg();
+            }
+
+            if (verborgen.IsVerborgen(_bronPad))
+            {
+                _bronPad = null;
+                _bronMaat = null;
+                _bron.Source = null;
+                _bronTekst.Visibility = Visibility.Visible;
+            }
+
             var lijst = (await Beeldservice.LijstAsync("video"))
-                .Where(t => (t.BronBeeld is not null) == _vanBeeld && t.Bestand is not null && File.Exists(t.Bestand))
+                .Where(t => (t.BronBeeld is not null) == _vanBeeld && t.Bestand is not null && File.Exists(t.Bestand)
+                            && !verborgen.IsVerborgen(t.Bestand))
                 .ToList();
             var handtekening = string.Join(",", lijst.Select(t => t.JobId));
             if (handtekening == _galerijHandtekening)
@@ -294,6 +331,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             }
         }
 
+        var videomodel = Onderdelen.Gekozen(_videomodel);
         var kwaliteit = Onderdelen.Gekozen(_kwaliteit);
         var seconden = int.Parse(Onderdelen.Gekozen(_duur), Bouw.Nl);
         var seed = Random.Shared.Next(0, int.MaxValue);
@@ -302,8 +340,8 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
 
         _wachtend = null;
         _afmaken.IsEnabled = false;
-        App.AppLog.Schrijf("imagefunn", $"Video: voorvertoning (A14B {kwaliteit}, {seconden} s, {breedte}x{hoogte})");
-        var taak = await DraaiAsync(Werkstroom + "_fase1", invoer, Onderdeel("voorvertoning"), "Voorvertoning");
+        App.AppLog.Schrijf("imagefunn", $"Video: voorvertoning ({videomodel} {kwaliteit}, {seconden} s, {breedte}x{hoogte})");
+        var taak = await DraaiAsync(Werkstroom(videomodel) + "_fase1", invoer, Onderdeel("voorvertoning"), "Voorvertoning");
         if (taak is null)
         {
             return;
@@ -317,7 +355,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             return;
         }
 
-        _wachtend = new Voorvertoning(tekst, bron!, _vanBeeld, breedte, hoogte, seconden, seed, kwaliteit, negatief, mp4, latent);
+        _wachtend = new Voorvertoning(tekst, bron!, _vanBeeld, breedte, hoogte, seconden, seed, kwaliteit, negatief, mp4, latent, videomodel);
         if (meteenAf)
         {
             await AfmakenAsync();
@@ -345,8 +383,8 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         invoer["latent"] = v.Tussenstand;
         invoer["tussenbeelden"] = maal;
         _afmaken.IsEnabled = false;
-        App.AppLog.Schrijf("imagefunn", "Video: afmaken (A14B)");
-        var taak = await DraaiAsync(Werkstroom + "_fase2", invoer, Onderdeel("afmaken"), "Afmaken");
+        App.AppLog.Schrijf("imagefunn", $"Video: afmaken ({v.Videomodel})");
+        var taak = await DraaiAsync(Werkstroom(v.Videomodel) + "_fase2", invoer, Onderdeel("afmaken"), "Afmaken");
         if (taak?.Bestanden.FirstOrDefault(b => b.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) is not { } mp4)
         {
             if (taak is not null)
@@ -360,12 +398,15 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
 
         _wachtend = null;
         // Bij Tekst naar video zonder bronbeeld in de galerij, anders staat hij bij Beeld naar video.
-        var resultaat = ZetInGalerij(mp4, v.Prompt, v.VanBeeld ? v.Bron : null, v.Breedte, v.Hoogte, (v.Seconden * Fps / 4 * 4 * maal) + 1, v.Seed, v.Kwaliteit);
+        var resultaat = ZetInGalerij(mp4, v.Prompt, v.VanBeeld ? v.Bron : null, v.Breedte, v.Hoogte, (v.Seconden * Fps / 4 * 4 * maal) + 1, v.Seed, v.Kwaliteit, v.Videomodel);
         await SpeelAsync(resultaat);
         _status.Text = $"Klaar (A14B {v.Kwaliteit}{(maal > 1 ? ", vloeiend" : "")}) - seed {v.Seed}.";
         App.AppLog.Schrijf("imagefunn", "Video klaar");
         await VerversAsync();
     }
+
+    private static string Werkstroom(string videomodel) =>
+        Werkstromen.TryGetValue(videomodel, out var werkstroom) ? werkstroom : Werkstromen[Videomodellen[0].Tag];
 
     private string Onderdeel(string fase) => $"{(_vanBeeld ? "Beeld naar video" : "Tekst naar video")} ({fase})";
 
@@ -441,6 +482,12 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
 
         if (_lopend is null)
         {
+            if (_wachten is not null)
+            {
+                _stop.IsEnabled = false;
+                _wachten.Cancel();
+            }
+
             return;
         }
 
@@ -469,8 +516,16 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         _status.Text = "Beginbeeld tekenen…";
         try
         {
+            _wachten = new CancellationTokenSource();
+            _stop.IsEnabled = true;
             _lopend = await Beeldservice.StartAsync(new BeeldOpdracht { Soort = "beeld", Prompt = prompt, Breedte = b, Hoogte = h },
-                new Progress<string>(t => _status.Text = $"Beginbeeld: {t}"));
+                new Progress<string>(t =>
+                {
+                    if (_lopend is null && _wachten is not null)
+                    {
+                        _status.Text = $"Beginbeeld: {t}";
+                    }
+                }), _wachten.Token);
             _stop.IsEnabled = true;
             App.AppLog.Schrijf("imagefunn", $"Tekst naar video: beginbeeld tekenen ({b}x{h})");
             while (true)
@@ -508,6 +563,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         }
         finally
         {
+            _wachten = null;
             _lopend = null;
             ZetBezig(false);
         }
@@ -518,7 +574,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     /// meta.json in de vorm van de beeldservice). De beeldservice leest nieuwe mappen bij elke lijst in, dus hij staat
     /// meteen in "Eerder gemaakt".
     /// </summary>
-    private static BeeldJobStatus ZetInGalerij(string mp4, string prompt, string? bron, int breedte, int hoogte, int frames, int seed, string kwaliteit)
+    private static BeeldJobStatus ZetInGalerij(string mp4, string prompt, string? bron, int breedte, int hoogte, int frames, int seed, string kwaliteit, string videomodel)
     {
         var id = Guid.NewGuid().ToString("N")[..12];
         var map = Path.Combine(Beeldservice.Uitvoermap, id);
@@ -541,7 +597,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             ["soort"] = "video",
             ["bron_beeld"] = bron,
             ["frames"] = frames,
-            ["videomodel"] = "comfy_a14b",
+            ["videomodel"] = videomodel,
             ["kwaliteit"] = kwaliteit,
             ["beeldmodel"] = "",
             ["seed"] = seed,
@@ -660,7 +716,9 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
 
     /// <summary>Welk model een video maakte; oude video's kunnen nog van Wan 2.2 5B zijn.</summary>
     private static string Beschrijf(BeeldJobStatus taak) =>
-        taak.Videomodel is "comfy_a14b" or "" ? $"Wan 2.2 A14B ({taak.Kwaliteit})" : $"Wan 2.2 5B ({taak.Videomodel}, oud)";
+        taak.Videomodel is "" ? $"{Videomodellen[0].Naam} ({taak.Kwaliteit})"
+        : Videomodellen.FirstOrDefault(m => m.Tag == taak.Videomodel).Naam is { } naam ? $"{naam} ({taak.Kwaliteit})"
+        : $"Wan 2.2 5B ({taak.Videomodel}, oud)";
 
     private async Task VerwijderAsync()
     {
@@ -685,12 +743,19 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             return;
         }
 
+        MaakSpelerLeeg();
+        _status.Text = "Video verwijderd.";
+        await VerversAsync();
+    }
+
+    private void MaakSpelerLeeg()
+    {
+        _speler.MediaPlayer?.Pause();
+        _speler.Source = null;
         _getoond = null;
         _speler.Visibility = Visibility.Collapsed;
         _geenVideo.Visibility = Visibility.Visible;
         _videoInfo.Text = "";
         _inMap.IsEnabled = _verwijder.IsEnabled = false;
-        _status.Text = "Video verwijderd.";
-        await VerversAsync();
     }
 }

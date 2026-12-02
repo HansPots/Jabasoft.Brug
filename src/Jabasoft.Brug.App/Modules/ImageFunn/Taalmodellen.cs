@@ -11,8 +11,8 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// geladen; een chatmodel van ±9 GB laat op 12 GB te weinig over voor beeld
 /// en video. Het taalmodel wordt bij de volgende vraag vanzelf weer geladen.
 /// Alles hierin is "zo goed als het gaat": mislukt het, dan gaat het maken
-/// gewoon door. Overgenomen uit de oude ImageFunn-app (ModelOntlader); vervalt
-/// in fase 5, als de broker de GPU-beurten verdeelt.
+/// gewoon door. Overgenomen uit de oude ImageFunn-app (ModelOntlader). De
+/// broker haalt LM Studio al leeg bij de beurt; dit vangt ook Ollama.
 /// </summary>
 public static class Taalmodellen
 {

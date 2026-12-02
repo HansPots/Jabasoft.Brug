@@ -36,6 +36,10 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     private bool _vullen;
     private bool _bezig;
     private string? _jobId;
+
+    /// <summary>Zolang een opdracht op zijn beurt bij de broker wacht: hiermee breekt Stop hem af.</summary>
+    private CancellationTokenSource? _wachten;
+
     private string? _filmBestand;
     private int _tab;
 
@@ -45,7 +49,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
 
     // ---- tab 1: verhaal
     private readonly ComboBox _lengte = Onderdelen.Keuze("Lengte", [("30", "Ongeveer 30 sec"), ("60", "Ongeveer 1 min"), ("120", "Ongeveer 2 min"), ("180", "Ongeveer 3 min")], "60");
-    private readonly ComboBox _formaat = Onderdelen.Keuze("Formaat", [("832x480", "Liggend 832 × 480"), ("480x832", "Staand 480 × 832"), ("640x640", "Vierkant 640 × 640"), ("1280x720", "Scherp liggend 1280 × 720 (veel trager)")], "832x480");
+    private readonly ComboBox _formaat = Onderdelen.Keuze("Formaat", [("832x480", "Liggend 832 × 480"), ("480x832", "Staand 480 × 832"), ("640x640", "Vierkant 640 × 640"), ("1280x720", "Scherp liggend 1280 × 720 (lange rekentijd)")], "832x480");
     private readonly ComboBox _beeldstijl = Onderdelen.Keuze("Beeldstijl", Beeldstijl.Alle.Select(s => (s.Tag, s.Naam)), "realistisch");
     private readonly ComboBox _modus = Onderdelen.Keuze("Aansluiting", [("sleutelbeelden", "Eigen beeld per scène"), ("doorlopend", "Doorlopend (volgt op het einde van de vorige)")], "sleutelbeelden");
     private readonly ComboBox _overgang = Onderdelen.Keuze("Overgang", [("zacht", "Zachte overgang"), ("hard", "Harde overgang")], "zacht");
@@ -850,8 +854,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         _kop.Text = alleenVoorvertoning ? "VOORVERTONING STARTEN" : "FILM STARTEN";
         var opdracht = Opdracht("film");
         opdracht.AlleenVoorvertoning = alleenVoorvertoning;
-        _jobId = await Beeldservice.StartAsync(opdracht, new Progress<string>(t => _status.Text = t));
-        _stop.IsEnabled = true;
+        _jobId = await StartOpdrachtAsync(opdracht, t => _status.Text = t, _stop);
         App.AppLog.Schrijf("imagefunn", $"Film {(alleenVoorvertoning ? "voorvertoning" : "maken")}: {_scenes.Count} scènes (A14B {Onderdelen.Gekozen(_kwaliteit)})");
 
         var teDoen = _scenes.Count(s => string.IsNullOrEmpty(s.Bestand));
@@ -944,8 +947,57 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         ToonScene();
     }
 
+    /// <summary>
+    /// Start een opdracht bij de beeldservice: wacht eerst op de beurt bij de broker, en zolang kan Stop hem afbreken.
+    /// <paramref name="stopknoppen"/> gaan meteen aan.
+    /// </summary>
+    private async Task<string> StartOpdrachtAsync(BeeldOpdracht opdracht, Action<string> melding, params Button[] stopknoppen)
+    {
+        var wachten = new CancellationTokenSource();
+        _jobId = null; // een vorige opdracht (cast, sleutelbeelden) is af
+        _wachten = wachten;
+        ZetStopknoppen(true);
+        try
+        {
+            var jobId = await Beeldservice.StartAsync(opdracht, new Progress<string>(t =>
+            {
+                // Een late melding mag de stand van de lopende opdracht niet overschrijven.
+                if (ReferenceEquals(_wachten, wachten))
+                {
+                    melding(t);
+                }
+            }), wachten.Token);
+            ZetStopknoppen(true);
+            return jobId;
+        }
+        catch
+        {
+            ZetStopknoppen(false);
+            throw;
+        }
+        finally
+        {
+            _wachten = null;
+        }
+
+        void ZetStopknoppen(bool aan)
+        {
+            foreach (var knop in stopknoppen)
+            {
+                knop.IsEnabled = aan;
+            }
+        }
+    }
+
     private async Task StopAsync()
     {
+        if (_wachten is { } wachten)
+        {
+            _stop.IsEnabled = false;
+            wachten.Cancel();
+            return;
+        }
+
         if (_jobId is null)
         {
             return;
@@ -1153,7 +1205,22 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     {
         try
         {
-            var lijst = (await Beeldservice.LijstAsync("film")).Where(t => t.Bestand is not null && File.Exists(t.Bestand)).ToList();
+            // Een film in een uitgezette groep (ImageFunn › Content) staat niet in de lijst en speelt hier niet.
+            var verborgen = await Inhoudsopslag.VerborgenAsync();
+            if (verborgen.IsVerborgen(_filmBestand))
+            {
+                _speler.MediaPlayer?.Pause();
+                _speler.Source = null;
+                _speler.Visibility = Visibility.Collapsed;
+                _leeg.Visibility = Visibility.Visible;
+                _afspeellijst = false;
+                _filmBestand = null;
+                _toonFilm.IsEnabled = _inMap.IsEnabled = false;
+            }
+
+            var lijst = (await Beeldservice.LijstAsync("film"))
+                .Where(t => t.Bestand is not null && File.Exists(t.Bestand) && !verborgen.IsVerborgen(t.Bestand))
+                .ToList();
             var handtekening = string.Join(",", lijst.Select(t => t.JobId));
             if (handtekening == _galerijHandtekening)
             {

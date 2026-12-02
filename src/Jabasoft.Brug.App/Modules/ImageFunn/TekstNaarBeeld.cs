@@ -27,6 +27,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     [
         ("realvis", "RealVisXL - fotorealistisch"),
         ("juggernaut", "Juggernaut XL - fotorealistisch"),
+        ("pony", "Pony Diffusion XL - anime, cartoon en strip"),
         ("flux", "FLUX.1-schnell - snel, 4 stappen"),
         ("zimage", "Z-Image Turbo - fotografisch, 8 stappen, tekst in beeld"),
         ("fluxdev", "FLUX.1-dev - hoogste kwaliteit, trager"),
@@ -47,6 +48,10 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     private static bool IsGroot(string formaat) => formaat is "1536x1536" or "1920x1088" or "1088x1920";
 
     private readonly TextBox _omschrijving;
+    private readonly TextBox _stijltekst;
+
+    /// <summary>Waar de stijlkeuze door code verandert (galerij): dan geen stijltekst en negatief overschrijven.</summary>
+    private bool _stijlStil;
     private readonly ComboBox _stijl;
     private readonly ComboBox _model;
     private readonly ComboBox _formaat;
@@ -54,7 +59,6 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     private readonly TextBox _negatief;
     private readonly Button _maak;
     private readonly Button _verbeterKnop;
-    private readonly Button _stijlKnop;
     private readonly Button _stop;
     private readonly ProgressBar _voortgang = Onderdelen.Voortgang();
     private readonly TextBlock _status = Bouw.Melding("Klaar voor een opdracht.");
@@ -77,10 +81,16 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     private readonly Dictionary<string, BitmapImage> _miniaturen = [];
     private string? _galerijHandtekening;
 
+    /// <summary>Bestanden in een uitgezette groep, bij de laatste keer verversen.</summary>
+    private HashSet<string> _verborgen = [];
+
     /// <summary>Het bestand en de prompt van het beeld dat nu groot staat.</summary>
     private string? _bestand;
     private string? _prompt;
     private string? _lopend;
+
+    /// <summary>Zolang een opdracht op zijn beurt bij de broker wacht: hiermee breekt Stop hem af.</summary>
+    private CancellationTokenSource? _wachten;
 
     public TekstNaarBeeld()
     {
@@ -94,6 +104,15 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
             Height = 170,
         };
         _stijl = Onderdelen.Keuze("Stijl", Beeldstijl.Alle.Select(s => (s.Tag, s.Naam)), "realistisch");
+        _stijltekst = new TextBox
+        {
+            Header = "Stijltekst - komt achter de omschrijving",
+            PlaceholderText = "leeg = alleen je eigen omschrijving",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Height = 90,
+            Text = Beeldstijl.Van(Onderdelen.Gekozen(_stijl)).Prefix,
+        };
         _negatief = new TextBox
         {
             Header = "Negatief - wat er niet in het beeld mag (FLUX en Z-Image doen hier niets mee)",
@@ -106,14 +125,14 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         _seed = new TextBox { Header = "Seed (leeg = willekeurig)", PlaceholderText = "willekeurig" };
         ToolTipService.SetToolTip(_seed, "Dezelfde omschrijving met dezelfde seed geeft hetzelfde beeld.");
 
-        // Maak beeld stuurt precies wat er in Omschrijving en Negatief staat. De twee andere knoppen passen die tekst
-        // zichtbaar aan, zodat je altijd kunt lezen (en bijwerken) wat er naar het beeldmodel gaat.
+        // Maak beeld stuurt de omschrijving met de stijltekst erachter, en de negatieve prompt. De stijltekst staat in een
+        // eigen vak (een andere stijl vult hem in; je kunt hem aanpassen of leegmaken) en komt nooit in de omschrijving.
         _maak = Bouw.Knop("Maak beeld", async (_, _) => await MaakAsync());
-        ToolTipService.SetToolTip(_maak, "Stuurt de omschrijving en de negatieve prompt precies zoals ze er staan naar het beeldmodel.");
+        ToolTipService.SetToolTip(_maak, "Stuurt de omschrijving met de stijltekst erachter, en de negatieve prompt, naar het beeldmodel.");
         _verbeterKnop = Bouw.Knop("Verbeter / vertaal", async (_, _) => await VerbeterAsync(), "AccentBrushLight");
         ToolTipService.SetToolTip(_verbeterKnop, "Het chatmodel maakt van je omschrijving een Engelse beeldprompt en zet die in Omschrijving.");
-        _stijlKnop = Bouw.Knop("Stijl toevoegen", (_, _) => VoegStijlToe(), "AccentBrushLight");
-        ToolTipService.SetToolTip(_stijlKnop, "Zet de tekst van de gekozen stijl achter de omschrijving (een eerdere stijltekst wordt vervangen) en vult Negatief.");
+        ToolTipService.SetToolTip(_stijl, "Een andere stijl vult het vak Stijltekst met zijn tekst, en Negatief met zijn negatieve tekst "
+                                          + "(tenzij je Negatief zelf hebt aangepast). Je omschrijving blijft zoals je hem typte.");
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
         _stop.IsEnabled = false;
 
@@ -128,11 +147,19 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
             Spacing = 16,
             Children =
             {
-                _omschrijving, _negatief, Onderdelen.Knoppen(_verbeterKnop, _stijlKnop), keuzes, _tip,
+                _omschrijving, Onderdelen.Knoppen(_verbeterKnop), _stijltekst, _negatief, keuzes, _tip,
                 Onderdelen.Knoppen(_maak, _stop), _voortgang, _status,
             },
         };
-        _stijl.SelectionChanged += (_, _) => ZetTip();
+        _stijl.SelectionChanged += (_, _) =>
+        {
+            if (!_stijlStil)
+            {
+                PasStijlToe();
+            }
+
+            ZetTip();
+        };
         _model.SelectionChanged += (_, _) => ZetTip();
         _formaat.SelectionChanged += (_, _) => ZetTip();
         ZetTip();
@@ -217,8 +244,8 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     private void ZetTip()
     {
         var model = Onderdelen.Gekozen(_model);
-        _tip.Text = IsGroot(Onderdelen.Gekozen(_formaat)) && model is "realvis" or "juggernaut"
-            ? "Tip: grote formaten werken alleen goed met FLUX en Z-Image. RealVisXL en Juggernaut gaan daarboven dingen dubbel tekenen; kies een gewoon formaat en gebruik Vergroot 2×."
+        _tip.Text = IsGroot(Onderdelen.Gekozen(_formaat)) && model is "realvis" or "juggernaut" or "pony"
+            ? "Tip: grote formaten werken alleen goed met FLUX en Z-Image. RealVisXL, Juggernaut en Pony gaan daarboven dingen dubbel tekenen; kies een gewoon formaat en gebruik Vergroot 2×."
             : Beeldstijl.Van(Onderdelen.Gekozen(_stijl)).Tip(model);
         _tip.Visibility = _tip.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _tip.Foreground = Bouw.Kleur("AccentBrush");
@@ -236,7 +263,21 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     {
         try
         {
-            var lijst = (await Beeldservice.LijstAsync("beeld")).Where(t => t.Bestand is not null && File.Exists(t.Bestand)).ToList();
+            // Wat in een uitgezette groep zit (ImageFunn › Content) is hier niet te zien: niet in de galerij, niet groot
+            // en niet bij de versies.
+            _verborgen = await Inhoudsopslag.VerborgenAsync();
+            if (_verborgen.IsVerborgen(_bestand))
+            {
+                MaakBeeldLeeg();
+            }
+            else
+            {
+                BouwSessie();
+            }
+
+            var lijst = (await Beeldservice.LijstAsync("beeld"))
+                .Where(t => t.Bestand is not null && File.Exists(t.Bestand) && !_verborgen.IsVerborgen(t.Bestand))
+                .ToList();
             var handtekening = string.Join(",", lijst.Select(t => t.JobId));
             if (handtekening == _galerijHandtekening)
             {
@@ -276,7 +317,18 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         knop.Click += async (_, _) =>
         {
             await ToonAsync(taak.Bestand!, taak.Prompt, taak);
-            _omschrijving.Text = taak.Prompt;
+
+            // De stijltekst uit de prompt gaat terug naar zijn eigen vak, en zijn stijl wordt gekozen.
+            var (omschrijving, stijltekst) = Beeldstijl.Splits(taak.Prompt);
+            _omschrijving.Text = omschrijving;
+            _stijltekst.Text = stijltekst;
+            if (Beeldstijl.Alle.FirstOrDefault(s => s.Prefix.Length > 0 && s.Prefix == stijltekst) is { } stijl)
+            {
+                _stijlStil = true;
+                Onderdelen.Kies(_stijl, stijl.Tag);
+                _stijlStil = false;
+                ZetTip();
+            }
         };
         return knop;
     }
@@ -329,6 +381,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
             var (verbeterd, fout) = await Promptschrijver.VerbeterAsync(tekst, Promptsoort.Beeld, Onderdelen.Gekozen(_model));
             if (verbeterd is not null)
             {
+                // De stijl blijft in zijn eigen vak; die komt er bij Maak beeld achter.
                 _omschrijving.Text = verbeterd;
                 _status.Text = "Verbeterd - lees en pas aan, en druk dan op Maak beeld.";
             }
@@ -343,13 +396,21 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         }
     }
 
-    /// <summary>Zet de stijltekst van de gekozen stijl achter de omschrijving en de negatieve prompt van die stijl in Negatief.</summary>
-    private void VoegStijlToe()
+    /// <summary>
+    /// Na een andere stijlkeuze: de stijltekst van de gekozen stijl in het vak Stijltekst (de omschrijving blijft
+    /// ongemoeid; "Geen" maakt het vak leeg), en de negatieve prompt van die stijl in Negatief - behalve als je Negatief
+    /// zelf hebt aangepast (dan staat er geen standaardtekst van een stijl in).
+    /// </summary>
+    private void PasStijlToe()
     {
         var stijl = Beeldstijl.Van(Onderdelen.Gekozen(_stijl));
-        _omschrijving.Text = stijl.VervangAchter(_omschrijving.Text.Trim());
-        _negatief.Text = stijl.Negatief;
-        _status.Text = $"Stijl {stijl.Naam} toegevoegd.";
+        _stijltekst.Text = stijl.Prefix;
+
+        var negatief = _negatief.Text.Trim();
+        if (negatief.Length == 0 || Beeldstijl.Alle.Any(s => s.Negatief == negatief))
+        {
+            _negatief.Text = stijl.Negatief;
+        }
     }
 
     private async Task MaakAsync()
@@ -370,8 +431,8 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         string? opmerking = null;
         try
         {
-            // Precies wat er staat: niets vertaald, geen stijltekst erbij (daarvoor zijn de knoppen Verbeter en Stijl toevoegen).
-            var prompt = tekst;
+            // De omschrijving zoals je hem typte, met het vak Stijltekst erachter: niets vertaald.
+            var prompt = Beeldstijl.Samen(tekst, _stijltekst.Text);
             var formaat = Onderdelen.Gekozen(_formaat).Split('x');
 
             await VoerUitAsync(new BeeldOpdracht
@@ -400,7 +461,16 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         _status.Text = opmerking + "Opdracht starten…";
         try
         {
-            _lopend = await Beeldservice.StartAsync(opdracht, new Progress<string>(t => _status.Text = opmerking + t));
+            _wachten = new CancellationTokenSource();
+            _stop.IsEnabled = true;
+            _lopend = await Beeldservice.StartAsync(opdracht, new Progress<string>(t =>
+            {
+                // Een late melding mag de stand van de lopende opdracht niet overschrijven.
+                if (_lopend is null && _wachten is not null)
+                {
+                    _status.Text = opmerking + t;
+                }
+            }), _wachten.Token);
             _stop.IsEnabled = true;
             App.AppLog.Schrijf("imagefunn", $"{(opdracht.BronBeeld is null ? "Beeld maken" : "Beeld bijsturen")} ({opdracht.Beeldmodel})");
 
@@ -434,6 +504,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         }
         finally
         {
+            _wachten = null;
             _lopend = null;
             _stop.IsEnabled = false;
         }
@@ -468,6 +539,12 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
         if (_lopend is null)
         {
+            if (_wachten is not null)
+            {
+                _stop.IsEnabled = false;
+                _wachten.Cancel();
+            }
+
             return;
         }
 
@@ -485,7 +562,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
     private void ZetBezig(bool bezig)
     {
-        _maak.IsEnabled = _verbeterKnop.IsEnabled = _stijlKnop.IsEnabled = _pasToe.IsEnabled = _verwerk.IsEnabled = _kontextKnop.IsEnabled = !bezig;
+        _maak.IsEnabled = _verbeterKnop.IsEnabled = _stijl.IsEnabled = _pasToe.IsEnabled = _verwerk.IsEnabled = _kontextKnop.IsEnabled = !bezig;
         _voortgang.Value = 0;
         _voortgang.Visibility = bezig ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -549,15 +626,22 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
             return;
         }
 
+        MaakBeeldLeeg();
+        _status.Text = "Beeld verwijderd.";
+        await VerversAsync();
+    }
+
+    /// <summary>Haalt het grote beeld met zijn info en bijstuurpaneel weg.</summary>
+    private void MaakBeeldLeeg()
+    {
         _bestand = _prompt = null;
         _beeld.Source = null;
         _beeldInfo.Text = "";
         _infopaneel.Visibility = Visibility.Collapsed;
         _geenBeeld.Visibility = Visibility.Visible;
+        _tekenlaag.Wis();
         ZetBeeldknoppen(false);
         WisSessie();
-        _status.Text = "Beeld verwijderd.";
-        await VerversAsync();
     }
 
     private static string ModelNaam(string tag) =>

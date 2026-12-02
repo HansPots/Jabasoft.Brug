@@ -113,8 +113,7 @@ public sealed partial class FilmScherm
 
         _kop.Text = "SLEUTELBEELDEN MAKEN";
         _beoordelingStatus.Text = "Sleutelbeelden starten…";
-        _jobId = await Beeldservice.StartAsync(opdracht, new Progress<string>(t => _beoordelingStatus.Text = t));
-        _stop.IsEnabled = _beoordelingStop.IsEnabled = true;
+        _jobId = await StartOpdrachtAsync(opdracht, t => _beoordelingStatus.Text = t, _stop, _beoordelingStop);
         App.AppLog.Schrijf("imagefunn", $"Sleutelbeelden maken: {set.Count}");
 
         try

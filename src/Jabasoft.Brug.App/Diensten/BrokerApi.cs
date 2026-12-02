@@ -20,7 +20,14 @@ public sealed record WachtrijItem(
     DateTimeOffset Aangemeld,
     DateTimeOffset? Gestart,
     DateTimeOffset? Afgerond,
-    string? Fout);
+    string? Fout)
+{
+    /// <summary>De ComfyUI-werkplaats: houdt de videokaart vast, maar rekent zelf niet.</summary>
+    public bool IsWerkplaats => Soort == "werkplaats";
+
+    /// <summary>Beeld- of videowerk (beeldservice of ComfyUI): <see cref="Inlezen"/> is dan de voortgang van het rekenen.</summary>
+    public bool IsRekenwerk => Soort is "video" or "beeld";
+}
 
 public sealed record TokenWeek(string Week, DateTime Start, DateTime End, long PromptTokens, long CompletionTokens, long TotalTokens, int Calls);
 

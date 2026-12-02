@@ -77,13 +77,45 @@ public sealed record Beeldstijl(string Tag, string Naam, string Prefix, string N
         return AchterTekst(tekst);
     }
 
+    /// <summary>
+    /// Scheidt een eerder gemaakte prompt in de omschrijving en de stijltekst (een bekende stijl, waar die ook in staat);
+    /// de stijltekst is leeg als er geen bekende in zit. Voor het terugzetten van een prompt uit de galerij.
+    /// </summary>
+    public static (string Omschrijving, string Stijltekst) Splits(string tekst)
+    {
+        foreach (var stijl in Alle.Where(s => s.Prefix.Length > 0).OrderByDescending(s => s.Prefix.Length))
+        {
+            var plek = tekst.IndexOf(stijl.Prefix, StringComparison.OrdinalIgnoreCase);
+            if (plek >= 0)
+            {
+                var rest = (tekst[..plek].TrimEnd().TrimEnd(',') + " " + tekst[(plek + stijl.Prefix.Length)..].TrimStart(',', ' ')).Trim();
+                return (rest, stijl.Prefix);
+            }
+        }
+
+        return (tekst, "");
+    }
+
+    /// <summary>Zet de stijltekst achter de omschrijving (zonder dubbel als hij er al in staat); leeg stijltekst laat de omschrijving ongemoeid.</summary>
+    public static string Samen(string omschrijving, string stijltekst)
+    {
+        omschrijving = omschrijving.Trim();
+        stijltekst = stijltekst.Trim();
+        if (stijltekst.Length == 0 || omschrijving.Contains(stijltekst, StringComparison.OrdinalIgnoreCase))
+        {
+            return omschrijving;
+        }
+
+        return omschrijving.Length == 0 ? stijltekst : $"{omschrijving.TrimEnd('.', ',')}, {stijltekst}";
+    }
+
     /// <summary>De beeldstijlen die getekend zijn: daar zijn de fotomodellen (RealVisXL, Juggernaut) zwak in.</summary>
     public bool Getekend => Tag is "anime" or "manga" or "tekenfilm";
 
     /// <summary>Een tip als deze stijl slecht past bij het gekozen beeldmodel, anders leeg.</summary>
     public string Tip(string beeldmodel) =>
         Getekend && beeldmodel is "realvis" or "juggernaut"
-            ? $"Tip: {Naam} lukt beter met FLUX.1-schnell. RealVisXL en Juggernaut zijn op foto's getraind en trekken alles richting realistisch."
+            ? $"Tip: {Naam} lukt beter met Pony Diffusion XL of FLUX.1-schnell. RealVisXL en Juggernaut zijn op foto's getraind en trekken alles richting realistisch."
             : "";
 
     /// <summary>Vervangt een bekende stijltekst aan het begin van <paramref name="tekst"/> door die van deze stijl.</summary>

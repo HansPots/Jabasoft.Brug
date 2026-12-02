@@ -462,8 +462,7 @@ public sealed partial class FilmScherm
         opdracht.Scenes = [];
 
         _kop.Text = "REFERENTIEBEELDEN MAKEN";
-        _jobId = await Beeldservice.StartAsync(opdracht, new Progress<string>(t => _castStatus.Text = t));
-        _castStop.IsEnabled = _stop.IsEnabled = true;
+        _jobId = await StartOpdrachtAsync(opdracht, t => _castStatus.Text = t, _castStop, _stop);
 
         while (true)
         {

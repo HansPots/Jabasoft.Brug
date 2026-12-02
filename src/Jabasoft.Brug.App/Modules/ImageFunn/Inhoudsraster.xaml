@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Jabasoft.Brug.App.Modules.ImageFunn.Inhoudsraster"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:beeld="using:Jabasoft.Brug.App.Modules.ImageFunn">
+
+    <!--
+        Het raster van ImageFunn › Content: miniatuur, titel, en eronder soort, datum, groep en labels. Een GridView met
+        een gecompileerd sjabloon, zodat alleen wat in beeld is getekend en geladen wordt. Wat in een uitgezette groep
+        zit, staat gedimd. Ctrl of Shift + klik kiest er meer.
+    -->
+    <GridView x:Name="Raster" SelectionMode="Extended" Padding="0,4,0,4">
+        <GridView.ItemTemplate>
+            <DataTemplate x:DataType="beeld:Inhoudsitem">
+                <StackPanel Width="220" Padding="6" Spacing="4" Opacity="{x:Bind Dekking, Mode=OneWay}">
+                    <Grid Height="150" Background="{ThemeResource BackgroundBrush}">
+                        <Image Source="{x:Bind Miniatuur, Mode=OneWay}" Stretch="Uniform" />
+                        <FontIcon Glyph="&#xE768;"
+                                  FontSize="22"
+                                  HorizontalAlignment="Left"
+                                  VerticalAlignment="Bottom"
+                                  Margin="8"
+                                  Foreground="{ThemeResource AccentBrush}"
+                                  Visibility="{x:Bind Speelteken}" />
+                    </Grid>
+                    <TextBlock Text="{x:Bind Titel}"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource TextPrimaryBrush}" />
+                    <TextBlock Text="{x:Bind Onderschrift, Mode=OneWay}"
+                               Height="52"
+                               FontSize="{StaticResource FontSizeTiny}"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource TextMutedBrush}" />
+                </StackPanel>
+            </DataTemplate>
+        </GridView.ItemTemplate>
+    </GridView>
+</UserControl>
