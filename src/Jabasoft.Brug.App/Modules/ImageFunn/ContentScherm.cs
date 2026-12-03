@@ -9,17 +9,22 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// <summary>
 /// ImageFunn › Content: alle gemaakte beelden, video's en films plus de filmonderdelen, in groepen en met labels.
 /// Links de groepen (aan = zichtbaar in de andere ImageFunn-schermen), in het midden het raster met filters, rechts
-/// wat gekozen is: bekijken, indelen, doorsturen of verwijderen. Hier blijft alles zichtbaar, wat uit staat gedimd.
+/// wat gekozen is: bekijken, indelen, doorsturen of verwijderen. Wat uit staat (groep uit) is hier ook niet te zien.
 /// </summary>
 public sealed partial class ContentScherm : UserControl, IVerversbaar
 {
     private const int AlleGroepen = -1;
     private const int ZonderGroep = 0;
     private const string VoorkeurSoort = "ImageFunn.Content.Soort";
+    private const string VoorkeurSorteer = "ImageFunn.Content.Sorteer";
+    private const string VoorkeurDatum = "ImageFunn.Content.Datum";
 
     // Midden: filters en raster.
     private readonly ComboBox _soort;
     private readonly ComboBox _label = new() { Header = "Label", MinWidth = 200 };
+    private readonly ComboBox _model = new() { Header = "Model", MinWidth = 200 };
+    private readonly ComboBox _datum;
+    private readonly ComboBox _sorteer;
     private readonly TextBox _zoek = new() { Header = "Zoeken", PlaceholderText = "in prompt, titel of label", Width = 320 };
     private readonly TextBlock _status = Bouw.Melding("Ophalen…");
     private readonly Inhoudsraster _raster = new();
@@ -58,6 +63,33 @@ public sealed partial class ContentScherm : UserControl, IVerversbaar
                 Filter();
             }
         };
+        _model.SelectionChanged += (_, _) =>
+        {
+            if (!_vullen)
+            {
+                Filter();
+            }
+        };
+        _datum = Onderdelen.Keuze(
+            "Gemaakt",
+            [("", "Altijd"), ("1", "Vandaag"), ("7", "Laatste 7 dagen"), ("30", "Laatste 30 dagen")],
+            Voorkeuren.Lees(VoorkeurDatum, ""));
+        _datum.MinWidth = 160;
+        _datum.SelectionChanged += (_, _) =>
+        {
+            Voorkeuren.Bewaar(VoorkeurDatum, Onderdelen.Gekozen(_datum));
+            Filter();
+        };
+        _sorteer = Onderdelen.Keuze(
+            "Sorteren",
+            [("nieuw", "Nieuwste eerst"), ("oud", "Oudste eerst"), ("model", "Model (A-Z)"), ("modelNieuw", "Model, daarbinnen nieuwste")],
+            Voorkeuren.Lees(VoorkeurSorteer, "nieuw"));
+        _sorteer.MinWidth = 200;
+        _sorteer.SelectionChanged += (_, _) =>
+        {
+            Voorkeuren.Bewaar(VoorkeurSorteer, Onderdelen.Gekozen(_sorteer));
+            Filter();
+        };
         _zoek.TextChanged += (_, _) => Filter();
         _raster.KeuzeGewijzigd += ToonKeuze;
 
@@ -75,7 +107,7 @@ public sealed partial class ContentScherm : UserControl, IVerversbaar
             },
         };
 
-        var filters = Onderdelen.Knoppen(_soort, _label, _zoek);
+        var filters = Onderdelen.Knoppen(_soort, _model, _label, _datum, _sorteer, _zoek);
         var midden = Blokkenraster.Vul((filters, false), (_status, false), (_raster, true));
         midden.RowSpacing = 10;
 
@@ -137,6 +169,7 @@ public sealed partial class ContentScherm : UserControl, IVerversbaar
 
         BouwGroepen();
         VulLabelfilter();
+        VulModelfilter();
         Filter();
         ToonKeuze();
     }
@@ -150,28 +183,73 @@ public sealed partial class ContentScherm : UserControl, IVerversbaar
 
         var soort = Onderdelen.Gekozen(_soort);
         var label = Onderdelen.Gekozen(_label);
+        var model = Onderdelen.Gekozen(_model);
         var zoek = _zoek.Text.Trim();
+        var sinds = int.TryParse(Onderdelen.Gekozen(_datum), out var dagen)
+            ? (dagen == 1 ? DateTimeOffset.Now.Date : DateTimeOffset.Now.Date.AddDays(-(dagen - 1)))
+            : (DateTime?)null;
         bool Bevat(string tekst) => tekst.Contains(zoek, StringComparison.CurrentCultureIgnoreCase);
 
+        // Wat uit staat (groep uit) is hier niet te zien; alleen de groep weer aanzetten brengt het terug.
         var lijst = _alle.Where(i =>
-                (soort.Length == 0 || i.Soort.ToString() == soort)
+                !i.Verborgen
+                && (soort.Length == 0 || i.Soort.ToString() == soort)
                 && _groepFilter switch
                 {
                     AlleGroepen => true,
                     ZonderGroep => i.Groep is null,
                     _ => i.Groep?.Id == _groepFilter,
                 }
+                && (model.Length == 0 || (model == GeenModel ? i.Model.Length == 0 : string.Equals(i.Model, model, StringComparison.OrdinalIgnoreCase)))
+                && (sinds is null || i.Gemaakt.LocalDateTime >= sinds)
                 && (label.Length == 0 || i.Labels.Contains(label, StringComparer.CurrentCultureIgnoreCase))
                 && (zoek.Length == 0 || Bevat(i.Titel) || Bevat(i.Prompt) || i.Labels.Any(Bevat)))
             .ToList();
+        lijst = Sorteer(lijst, Onderdelen.Gekozen(_sorteer));
 
         var uit = _alle.Count(i => i.Verborgen);
         _status.Text = _databaseFout is not null
             ? $"Groepen en labels zijn niet beschikbaar (database): {_databaseFout}"
             : _alle.Count == 0
                 ? "Nog niets gemaakt."
-                : $"{lijst.Count} van {_alle.Count} getoond, nieuwste eerst{(uit > 0 ? $" · {uit} uit (gedimd)" : "")}. Ctrl of Shift + klik kiest er meer.";
+                : $"{lijst.Count} van {_alle.Count - uit} getoond{(uit > 0 ? $" · {uit} verborgen (groep uit)" : "")}. Ctrl of Shift + klik kiest er meer.";
         _raster.Zet(lijst);
+    }
+
+    private const string GeenModel = "-";
+
+    private static List<Inhoudsitem> Sorteer(List<Inhoudsitem> lijst, string volgorde) => volgorde switch
+    {
+        "oud" => [.. lijst.OrderBy(i => i.Gemaakt)],
+        "model" => [.. lijst.OrderBy(i => i.Model.Length == 0).ThenBy(i => i.Model, StringComparer.CurrentCultureIgnoreCase).ThenByDescending(i => i.Gemaakt)],
+        "modelNieuw" => [.. lijst.OrderByDescending(i => i.Gemaakt).GroupBy(i => i.Model, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Max(i => i.Gemaakt)).SelectMany(g => g)],
+        _ => [.. lijst.OrderByDescending(i => i.Gemaakt)],
+    };
+
+    private void VulModelfilter()
+    {
+        var gekozen = Onderdelen.Gekozen(_model);
+        _vullen = true;
+        _model.Items.Clear();
+        _model.Items.Add(new ComboBoxItem { Content = "Alle modellen", Tag = "" });
+        foreach (var groep in _alle.Where(i => i.Model.Length > 0).GroupBy(i => i.Model, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
+        {
+            _model.Items.Add(new ComboBoxItem { Content = $"{groep.Key} ({groep.Count()})", Tag = groep.Key });
+        }
+
+        if (_alle.Any(i => i.Model.Length == 0))
+        {
+            _model.Items.Add(new ComboBoxItem { Content = $"Onbekend ({_alle.Count(i => i.Model.Length == 0)})", Tag = GeenModel });
+        }
+
+        Onderdelen.Kies(_model, gekozen);
+        if (_model.SelectedIndex < 0)
+        {
+            _model.SelectedIndex = 0;
+        }
+
+        _vullen = false;
     }
 
     private void VulLabelfilter()

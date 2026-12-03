@@ -40,8 +40,15 @@ public sealed class Inhoudsitem(string sleutel, string bestand, Inhoudsoort soor
     /// <summary>De prompt waarmee het gemaakt is; leeg bij filmonderdelen.</summary>
     public string Prompt { get; init; } = "";
 
-    /// <summary>Formaat, model en seed, voor zover bekend.</summary>
-    public string Details { get; init; } = "";
+    /// <summary>Het model waarmee het gemaakt is (beeldmodel, bij video en film het videomodel); leeg als het niet bekend is.</summary>
+    public string Model { get; init; } = "";
+
+    public string Beeldmodel { get; init; } = "";
+
+    public string Videomodel { get; init; } = "";
+
+    /// <summary>Alles wat bekend is over hoe het gemaakt is, als regels "Naam: waarde" (model, formaat, seed, kwaliteit, bron...).</summary>
+    public IReadOnlyList<string> Eigenschappen { get; init; } = [];
 
     public DateTimeOffset Gemaakt { get; init; }
 
@@ -57,8 +64,6 @@ public sealed class Inhoudsitem(string sleutel, string bestand, Inhoudsoort soor
     /// <summary>In een groep die uit staat: dan toont geen ander scherm dit.</summary>
     public bool Verborgen => Groep is { Zichtbaar: false };
 
-    public double Dekking => Verborgen ? 0.35 : 1;
-
     public Visibility Speelteken => IsVideo ? Visibility.Visible : Visibility.Collapsed;
 
     public string Soortnaam => Naam(Soort);
@@ -68,6 +73,11 @@ public sealed class Inhoudsitem(string sleutel, string bestand, Inhoudsoort soor
         get
         {
             var delen = new List<string> { $"{Soortnaam} · {Gemaakt.LocalDateTime:dd-MM HH:mm}" };
+            if (Model.Length > 0)
+            {
+                delen.Add(Model);
+            }
+
             if (Groep is not null)
             {
                 delen.Add(Verborgen ? $"{Groep.Naam} (uit)" : Groep.Naam);
@@ -98,7 +108,6 @@ public sealed class Inhoudsitem(string sleutel, string bestand, Inhoudsoort soor
     {
         Groep = groep;
         Labels = labels;
-        Meld(nameof(Dekking));
         Meld(nameof(Onderschrift));
     }
 

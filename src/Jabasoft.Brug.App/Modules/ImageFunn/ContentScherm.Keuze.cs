@@ -10,8 +10,9 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 public sealed partial class ContentScherm
 {
     private readonly TextBlock _niets = Bouw.Melding("Klik op een beeld of video om het te bekijken. Met Ctrl of Shift kies je er meer, om ze samen in te delen of te verwijderen.");
-    private readonly Image _voorbeeld = new() { Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, MaxHeight = 420 };
-    private readonly MediaPlayerElement _speler = new() { AreTransportControlsEnabled = true, AutoPlay = true, MaxHeight = 420 };
+    private readonly Image _voorbeeld = new() { Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
+    private readonly Grid _beeldvlak = new() { Height = 460, Visibility = Visibility.Collapsed };
+    private readonly MediaPlayerElement _speler = new() { AreTransportControlsEnabled = true, AutoPlay = true, MaxHeight = 460 };
     private readonly TextBlock _info = Bouw.Melding("");
     private readonly ComboBox _groepkeuze = new() { Header = "Groep", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel _labellijst = new() { Spacing = 6 };
@@ -31,6 +32,10 @@ public sealed partial class ContentScherm
     private StackPanel MaakKeuzepaneel()
     {
         _info.IsTextSelectionEnabled = true;
+
+        // Een beeld is in te zoomen (Ctrl+scrollwiel, slepen, dubbelklik = passend); het vlak staat alleen bij een beeld.
+        _beeldvlak.Children.Add(new Zoomvlak(_voorbeeld, _voorbeeld));
+        _voorbeeld.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => _beeldvlak.Visibility = _voorbeeld.Visibility);
         _groepkeuze.SelectionChanged += async (_, _) =>
         {
             if (!_vullen && _groepkeuze.SelectedItem is ComboBoxItem { Tag: int id })
@@ -58,7 +63,7 @@ public sealed partial class ContentScherm
             Spacing = 12,
             Children =
             {
-                new Grid { Children = { _voorbeeld, _speler } },
+                new Grid { Children = { _beeldvlak, _speler } },
                 _info,
                 Onderdelen.Knoppen(_naarVideo, _naarTekst, _naarFilm),
                 Onderdelen.Knoppen(
@@ -100,8 +105,15 @@ public sealed partial class ContentScherm
 
         if (een is not null)
         {
-            var regels = new[] { $"{een.Soortnaam} · {een.Gemaakt.LocalDateTime:dd-MM-yyyy HH:mm}", een.Details, een.Prompt };
-            _info.Text = string.Join("\n", regels.Where(r => r.Length > 0));
+            var regels = new List<string> { $"{een.Soortnaam} · {een.Gemaakt.LocalDateTime:dd-MM-yyyy HH:mm}" };
+            regels.AddRange(een.Eigenschappen);
+            regels.Add($"Bestand: {een.Sleutel}");
+            if (een.Prompt.Length > 0)
+            {
+                regels.Add($"\nPrompt: {een.Prompt}");
+            }
+
+            _info.Text = string.Join("\n", regels);
 
             // Wat uit staat, gaat niet naar een ander scherm; beschrijven en laten bewegen kan alleen met een beeld.
             var mag = !een.IsVideo && !een.Verborgen;

@@ -8,12 +8,12 @@
     <!--
         Het raster van ImageFunn › Content: miniatuur, titel, en eronder soort, datum, groep en labels. Een GridView met
         een gecompileerd sjabloon, zodat alleen wat in beeld is getekend en geladen wordt. Wat in een uitgezette groep
-        zit, staat gedimd. Ctrl of Shift + klik kiest er meer.
+        zit, wordt niet getoond. Ctrl of Shift + klik kiest er meer.
     -->
     <GridView x:Name="Raster" SelectionMode="Extended" Padding="0,4,0,4">
         <GridView.ItemTemplate>
             <DataTemplate x:DataType="beeld:Inhoudsitem">
-                <StackPanel Width="220" Padding="6" Spacing="4" Opacity="{x:Bind Dekking, Mode=OneWay}">
+                <StackPanel Width="220" Padding="6" Spacing="4">
                     <Grid Height="150" Background="{ThemeResource BackgroundBrush}">
                         <Image Source="{x:Bind Miniatuur, Mode=OneWay}" Stretch="Uniform" />
                         <FontIcon Glyph="&#xE768;"
@@ -29,7 +29,7 @@
                                TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource TextPrimaryBrush}" />
                     <TextBlock Text="{x:Bind Onderschrift, Mode=OneWay}"
-                               Height="52"
+                               Height="66"
                                FontSize="{StaticResource FontSizeTiny}"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource TextMutedBrush}" />

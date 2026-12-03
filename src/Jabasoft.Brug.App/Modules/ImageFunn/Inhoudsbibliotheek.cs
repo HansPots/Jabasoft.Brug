@@ -24,14 +24,18 @@ public static partial class Inhoudsbibliotheek
         {
             try
             {
-                if (Resultaat(uitvoer, map) is { } resultaat)
+                var resultaat = Resultaat(uitvoer, map);
+                if (resultaat is not null)
                 {
                     lijst.Add(resultaat);
                 }
 
-                Filmdelen(lijst, uitvoer, Path.Combine(map, "cast"), "cast_*.png", Inhoudsoort.Castbeeld);
-                Filmdelen(lijst, uitvoer, Path.Combine(map, "scenes"), "sleutel_*.png", Inhoudsoort.Sleutelbeeld);
-                Filmdelen(lijst, uitvoer, Path.Combine(map, "scenes"), "scene_*.mp4", Inhoudsoort.Scene);
+                // Filmonderdelen zijn gemaakt met de modellen van hun film.
+                var beeldmodel = resultaat?.Beeldmodel ?? "";
+                var videomodel = resultaat?.Videomodel ?? "";
+                Filmdelen(lijst, uitvoer, Path.Combine(map, "cast"), "cast_*.png", Inhoudsoort.Castbeeld, beeldmodel);
+                Filmdelen(lijst, uitvoer, Path.Combine(map, "scenes"), "sleutel_*.png", Inhoudsoort.Sleutelbeeld, beeldmodel);
+                Filmdelen(lijst, uitvoer, Path.Combine(map, "scenes"), "scene_*.mp4", Inhoudsoort.Scene, videomodel);
             }
             catch (Exception fout) when (fout is IOException or UnauthorizedAccessException or JsonException)
             {
@@ -68,34 +72,66 @@ public static partial class Inhoudsbibliotheek
         }
 
         var prompt = Tekst(wortel, "prompt");
-        var details = new List<string>();
+        var beeldmodel = Tekst(wortel, "beeldmodel");
+        var videomodel = Tekst(wortel, "videomodel");
+        var model = soort == Inhoudsoort.Beeld ? beeldmodel : videomodel;
+
+        var eigenschappen = new List<string>();
+        void Voeg(string naam, string? waarde)
+        {
+            if (!string.IsNullOrWhiteSpace(waarde))
+            {
+                eigenschappen.Add($"{naam}: {waarde}");
+            }
+        }
+
+        if (soort == Inhoudsoort.Beeld)
+        {
+            Voeg("Model", beeldmodel);
+        }
+        else
+        {
+            Voeg("Videomodel", videomodel);
+            Voeg("Beeldmodel", beeldmodel);
+        }
+
         if (Getal(wortel, "breedte") is { } breedte && Getal(wortel, "hoogte") is { } hoogte)
         {
-            details.Add($"{breedte} × {hoogte}");
+            Voeg("Formaat", $"{breedte} × {hoogte}");
         }
 
-        var model = soort == Inhoudsoort.Beeld ? Tekst(wortel, "beeldmodel") : Tekst(wortel, "videomodel");
-        if (model.Length > 0)
+        Voeg("Seed", Getal(wortel, "seed")?.ToString(CultureInfo.InvariantCulture));
+        if (soort != Inhoudsoort.Beeld)
         {
-            details.Add(model);
+            Voeg("Kwaliteit", Tekst(wortel, "kwaliteit"));
+            Voeg("Beelden", Getal(wortel, "frames")?.ToString(CultureInfo.InvariantCulture));
         }
 
-        if (Getal(wortel, "seed") is { } seed)
+        Voeg("Stappen", Getal(wortel, "stappen")?.ToString(CultureInfo.InvariantCulture));
+        if (soort == Inhoudsoort.Film)
         {
-            details.Add($"seed {seed}");
+            Voeg("Modus", Tekst(wortel, "modus"));
+            Voeg("Overgang", Tekst(wortel, "overgang"));
         }
+
+        Voeg("Stijl", Tekst(wortel, "stijl"));
+        Voeg("Bron", Tekst(wortel, "bron_beeld") is { Length: > 0 } bron ? Path.GetFileName(bron) : null);
+        Voeg("Opdracht", Tekst(wortel, "job_id"));
 
         return new Inhoudsitem(Path.GetRelativePath(uitvoer, bestand), bestand, soort, Kop(prompt, Inhoudsitem.Naam(soort)))
         {
             Prompt = prompt,
-            Details = string.Join(" · ", details),
+            Model = model,
+            Beeldmodel = beeldmodel,
+            Videomodel = videomodel,
+            Eigenschappen = eigenschappen,
             Gemaakt = DateTimeOffset.TryParse(Tekst(wortel, "gemaakt_op"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var op)
                 ? op
                 : File.GetLastWriteTimeUtc(bestand),
         };
     }
 
-    private static void Filmdelen(List<Inhoudsitem> lijst, string uitvoer, string map, string patroon, Inhoudsoort soort)
+    private static void Filmdelen(List<Inhoudsitem> lijst, string uitvoer, string map, string patroon, Inhoudsoort soort, string model)
     {
         if (!Directory.Exists(map))
         {
@@ -114,6 +150,8 @@ public static partial class Inhoudsbibliotheek
             lijst.Add(new Inhoudsitem(Path.GetRelativePath(uitvoer, bestand), bestand, soort, Inhoudsitem.Naam(soort) + nummer)
             {
                 Gemaakt = gemaakt,
+                Model = model,
+                Eigenschappen = model.Length > 0 ? [$"Model: {model}", "Onderdeel van een film"] : ["Onderdeel van een film"],
             });
         }
     }

@@ -328,9 +328,9 @@ public sealed class WachtrijScherm : UserControl
 
     private static string StatusKleur(string status) => status switch
     {
-        WachtrijTaak.Klaar => "HealthOk",
-        WachtrijTaak.Bezig => "HealthBusy",
-        WachtrijTaak.Mislukt => "HealthError",
+        WachtrijTaak.Klaar => "HealthOkBrush",
+        WachtrijTaak.Bezig => "HealthBusyBrush",
+        WachtrijTaak.Mislukt => "HealthErrorBrush",
         _ => "TextMutedBrush",
     };
 

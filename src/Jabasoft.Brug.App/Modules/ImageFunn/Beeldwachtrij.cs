@@ -140,6 +140,11 @@ public static partial class Beeldwachtrij
     private static bool _stopGevraagd;
     private static string? _laatsteModel;
 
+    private const int MaxMislukkingenAchtereen = 2;
+
+    /// <summary>Hoeveel taken op rij mislukten door de service of de broker (niet door de taak zelf); een geslaagde taak of Hervat zet hem op nul.</summary>
+    private static int _mislukkingenAchtereen;
+
     /// <summary>Het id van de opdracht bij de beeldservice die nu loopt, of null.</summary>
     private static string? _huidigJob;
 
@@ -375,6 +380,7 @@ public static partial class Beeldwachtrij
         if (hervat)
         {
             Gepauzeerd = false;
+            _mislukkingenAchtereen = 0;
         }
 
         if (!Loopt && !Gepauzeerd && Wachtend > 0)
@@ -446,6 +452,7 @@ public static partial class Beeldwachtrij
         _laatsteModel = opdracht.Soort == WachtrijOpdracht.Tekst ? null : taak.Model;
         _stopGevraagd = false;
         _stop = new CancellationTokenSource();
+        var herstelPauze = false;
         Bewaar();
         Veranderd?.Invoke();
 
@@ -479,7 +486,18 @@ public static partial class Beeldwachtrij
             taak.Melding = _stopGevraagd ? "Gestopt." : fout is BeeldserviceFout or HttpRequestException or TaskCanceledException ? Beeldservice.Foutmelding(fout) : fout.Message;
             if (!_stopGevraagd)
             {
-                Gepauzeerd = true;
+                // Een eerste fout (bijvoorbeeld de service die wegvalt) houdt de wachtrij niet tegen: de volgende taak start de
+                // service zo nodig opnieuw. Twee achter elkaar duidt op iets dat blijft, dan pauzeren.
+                _mislukkingenAchtereen++;
+                _laatsteModel = null;
+                if (_mislukkingenAchtereen >= MaxMislukkingenAchtereen)
+                {
+                    Gepauzeerd = true;
+                }
+                else
+                {
+                    herstelPauze = true;
+                }
             }
         }
         finally
@@ -490,9 +508,20 @@ public static partial class Beeldwachtrij
         }
 
         taak.KlaarOp = DateTimeOffset.Now;
-        App.AppLog.Schrijf("imagefunn", $"Wachtrij: {opdracht.Soort} {taak.Model} {taak.Status}{(taak.Status == WachtrijTaak.Klaar ? "" : $" - {taak.Melding}")}");
+        if (taak.Status == WachtrijTaak.Klaar)
+        {
+            _mislukkingenAchtereen = 0;
+        }
+
+        App.AppLog.Schrijf("imagefunn", $"Wachtrij: {opdracht.Soort} {taak.Model} {taak.Status}{(taak.Status == WachtrijTaak.Klaar ? "" : $" - {taak.Melding}")}{(herstelPauze ? " - de wachtrij gaat door" : "")}");
         Bewaar();
         Veranderd?.Invoke();
+        if (herstelPauze && !Gepauzeerd)
+        {
+            // Even de tijd om werkgeheugen vrij te geven voordat de volgende taak de service opnieuw start.
+            await Task.Delay(TimeSpan.FromSeconds(5));
+        }
+
         if (taak.Status == WachtrijTaak.Klaar)
         {
             TaakKlaar?.Invoke(opdracht, taak, Wachtend == 0);
