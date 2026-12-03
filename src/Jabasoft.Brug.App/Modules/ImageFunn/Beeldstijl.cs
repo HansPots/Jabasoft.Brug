@@ -114,8 +114,8 @@ public sealed record Beeldstijl(string Tag, string Naam, string Prefix, string N
 
     /// <summary>Een tip als deze stijl slecht past bij het gekozen beeldmodel, anders leeg.</summary>
     public string Tip(string beeldmodel) =>
-        Getekend && beeldmodel is "realvis" or "juggernaut"
-            ? $"Tip: {Naam} lukt beter met Pony Diffusion XL of FLUX.1-schnell. RealVisXL en Juggernaut zijn op foto's getraind en trekken alles richting realistisch."
+        Getekend && beeldmodel is "realvis" or "juggernaut" or "cyberrealistic"
+            ? $"Tip: {Naam} lukt beter met Pony Diffusion XL of FLUX.1-schnell. RealVisXL, Juggernaut en CyberRealistic zijn op foto's getraind en trekken alles richting realistisch."
             : "";
 
     /// <summary>Vervangt een bekende stijltekst aan het begin van <paramref name="tekst"/> door die van deze stijl.</summary>

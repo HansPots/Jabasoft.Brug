@@ -261,6 +261,7 @@ public sealed class Instellingen : BrokerPagina
         [
             ("realvis", "RealVisXL - fotorealistisch (standaard)"),
             ("juggernaut", "Juggernaut XL - fotorealistisch"),
+            ("cyberrealistic", "CyberRealistic XL - fotorealistisch, schoon"),
             ("pony", "Pony Diffusion XL - anime, cartoon en strip"),
             ("flux", "FLUX.1-schnell - snel, zonder bijsturen of cast"),
             ("zimage", "Z-Image Turbo - fotografisch, zonder cast"),

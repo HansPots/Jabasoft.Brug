@@ -76,7 +76,17 @@ public static class Menukaart
             new("aistudio.codevoorstel", "Codevoorstel", "",
                 "Wat een voorstel verandert per bestand, proefbouw met herstelrondes, en toepassen.", Fase: 6),
         ]),
-        new("proefbank", "Proefbank", "", Fase: 8, Beschikbaar: false),
+        // De Proefbank is de vierde (fase 8): de broker zelf beproeven met eigen verkeer. Gezondheid en
+        // Verbruik zitten al bij Broker (Health, Tokens) en komen hier niet nog eens.
+        new("proefbank", "Proefbank", "", Kinderen:
+        [
+            new("proefbank.chat", "Chat", "",
+                "Chatten via de broker, gewoon of stromend, met meetwaarden: tijd tot er iets binnenkomt, tijd tot het eerste woord en tokens per seconde, en het logboek van wat er heen en weer ging.", Fase: 8, Beschikbaar: false),
+            new("proefbank.storm", "Storm", "",
+                "Veel gemengde vragen (kort, lang stromend, embedding) tegelijk afvuren over een of meer modellen, en annuleren: handelt de broker ze netjes af, hoe vaak wisselt hij van model, schuift de rij door.", Fase: 8, Beschikbaar: false),
+            new("proefbank.zoeken", "Zoeken", "",
+                "Zinnen embedden en vergelijken met een gelijkenismatrix, en een map indexeren om semantisch in te zoeken, met de scores zichtbaar.", Fase: 8, Beschikbaar: false),
+        ]),
 
         // Eigen onderdeel, los van de broker: gewoon in het menu, direct onder Proefbank.
         new("instellingen", "Instellingen", "",

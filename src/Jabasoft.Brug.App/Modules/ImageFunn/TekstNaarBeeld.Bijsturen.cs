@@ -219,7 +219,7 @@ public sealed partial class TekstNaarBeeld
         {
             _status.Text = "Wijziging verwerken in de prompt…";
             var basis = _sessie?.BasisPrompt ?? _prompt ?? _omschrijving.Text.Trim();
-            var (nieuw, fout) = await Promptschrijver.VerbeterAsync($"ORIGINAL PROMPT: {basis}\nCHANGE REQUESTS:\n{WijzigingenTekst(wijziging)}", Promptsoort.Bewerk, Onderdelen.Gekozen(_model));
+            var (nieuw, fout) = await Promptschrijver.VerbeterAsync($"ORIGINAL PROMPT: {basis}\nCHANGE REQUESTS:\n{WijzigingenTekst(wijziging)}", Promptsoort.Bewerk, EersteModel());
             if (nieuw is not null)
             {
                 _bijstuurPrompt.Text = nieuw;
@@ -279,7 +279,7 @@ public sealed partial class TekstNaarBeeld
             var bronBestand = _bestand;
             await VoerUitAsync(new BeeldOpdracht
             {
-                Beeldmodel = Onderdelen.Gekozen(_model),
+                Beeldmodel = EersteModel(),
                 Prompt = prompt,
                 Negatief = _negatief.Text.Trim(),
                 BronBeeld = bronBestand,

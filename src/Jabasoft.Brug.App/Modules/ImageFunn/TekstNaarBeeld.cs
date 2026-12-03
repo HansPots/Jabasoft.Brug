@@ -11,7 +11,8 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// <summary>
 /// ImageFunn &gt; Tekst naar beeld: een beeld maken uit een omschrijving, en het daarna bijsturen.
 ///
-/// Links de opdracht (omschrijving, stijl, beeldmodel, formaat, seed), rechts
+/// Links de opdracht (omschrijving, stijl, aangevinkte beeldmodellen, formaat, seed) en daaronder de wachtrij
+/// (zie TekstNaarBeeld.Wachtrij.cs en <see cref="Beeldwachtrij"/>), rechts
 /// het gemaakte beeld met rechts ernaast de beeldinfo en het bijsturen (zie TekstNaarBeeld.Bijsturen.cs),
 /// onderaan de galerij. Het beeld kan door naar Beeld naar video, Beeld naar
 /// tekst en Film maken. De beeldservice doet het werk (<see cref="Beeldservice"/>).
@@ -27,6 +28,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     [
         ("realvis", "RealVisXL - fotorealistisch"),
         ("juggernaut", "Juggernaut XL - fotorealistisch"),
+        ("cyberrealistic", "CyberRealistic XL - fotorealistisch, schoon"),
         ("pony", "Pony Diffusion XL - anime, cartoon en strip"),
         ("flux", "FLUX.1-schnell - snel, 4 stappen"),
         ("zimage", "Z-Image Turbo - fotografisch, 8 stappen, tekst in beeld"),
@@ -53,7 +55,6 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     /// <summary>Waar de stijlkeuze door code verandert (galerij): dan geen stijltekst en negatief overschrijven.</summary>
     private bool _stijlStil;
     private readonly ComboBox _stijl;
-    private readonly ComboBox _model;
     private readonly ComboBox _formaat;
     private readonly TextBox _seed;
     private readonly TextBox _negatief;
@@ -120,15 +121,15 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
             TextWrapping = TextWrapping.Wrap,
             Text = Beeldstijl.Van(Onderdelen.Gekozen(_stijl)).Negatief,
         };
-        _model = Onderdelen.Keuze("Beeldmodel", Beeldmodellen, Voorkeuren.Lees(Beeldservice.VoorkeurBeeldmodel, "realvis"));
         _formaat = Onderdelen.Keuze("Formaat", Formaten, "1024x1024");
         _seed = new TextBox { Header = "Seed (leeg = willekeurig)", PlaceholderText = "willekeurig" };
         ToolTipService.SetToolTip(_seed, "Dezelfde omschrijving met dezelfde seed geeft hetzelfde beeld.");
 
-        // Maak beeld stuurt de omschrijving met de stijltekst erachter, en de negatieve prompt. De stijltekst staat in een
-        // eigen vak (een andere stijl vult hem in; je kunt hem aanpassen of leegmaken) en komt nooit in de omschrijving.
-        _maak = Bouw.Knop("Maak beeld", async (_, _) => await MaakAsync());
-        ToolTipService.SetToolTip(_maak, "Stuurt de omschrijving met de stijltekst erachter, en de negatieve prompt, naar het beeldmodel.");
+        // Zet in wachtrij: de omschrijving met de stijltekst erachter, en de negatieve prompt, voor elk aangevinkt beeldmodel.
+        // De stijltekst staat in een eigen vak (een andere stijl vult hem in; je kunt hem aanpassen of leegmaken) en komt nooit
+        // in de omschrijving.
+        _maak = Bouw.Knop("Zet in wachtrij", (_, _) => ZetInWachtrij());
+        ToolTipService.SetToolTip(_maak, "Zet de omschrijving met de stijltekst erachter, en de negatieve prompt, in de wachtrij: een beeld voor elk aangevinkt beeldmodel. De wachtrij begint vanzelf.");
         _verbeterKnop = Bouw.Knop("Verbeter / vertaal", async (_, _) => await VerbeterAsync(), "AccentBrushLight");
         ToolTipService.SetToolTip(_verbeterKnop, "Het chatmodel maakt van je omschrijving een Engelse beeldprompt en zet die in Omschrijving.");
         ToolTipService.SetToolTip(_stijl, "Een andere stijl vult het vak Stijltekst met zijn tekst, en Negatief met zijn negatieve tekst "
@@ -138,9 +139,9 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
         var keuzes = Bouw.Kolommen(2, 16);
         Bouw.Zet(keuzes, _stijl, 0, 0);
-        Bouw.Zet(keuzes, _model, 0, 1);
-        Bouw.Zet(keuzes, _formaat, 1, 0);
-        Bouw.Zet(keuzes, _seed, 1, 1);
+        Bouw.Zet(keuzes, _formaat, 0, 1);
+        Bouw.Zet(keuzes, _seed, 1, 0);
+        Bouw.Zet(keuzes, MaakModelKeuze(), 2, 0, 2);
 
         var opdracht = new StackPanel
         {
@@ -160,7 +161,6 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
             ZetTip();
         };
-        _model.SelectionChanged += (_, _) => ZetTip();
         _formaat.SelectionChanged += (_, _) => ZetTip();
         ZetTip();
 
@@ -230,7 +230,9 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
         // Opdracht | Beeld, daaronder de galerij over de volle breedte; alles schuifbaar en onthouden.
         var boven = new Blokkenraster("imagefunn.tekstnaarbeeld.boven", false,
-            Blokkenraster.Kolom(480, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Opdracht", opdracht)))),
+            Blokkenraster.Kolom(480,
+                Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Opdracht", opdracht)), 3),
+                Blokkenraster.Deel(Blokkenraster.Rek(MaakWachtrijPaneel()), 2)),
             Blokkenraster.Rest(1, Blokkenraster.Deel(Bouw.Paneel("Beeld", beeld))));
         Content = new Blokkenraster("imagefunn.tekstnaarbeeld",
             Blokkenraster.Rest(1,
@@ -243,10 +245,21 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     /// <summary>Een tip als de gekozen stijl slecht past bij het beeldmodel (getekende stijlen met een fotomodel).</summary>
     private void ZetTip()
     {
-        var model = Onderdelen.Gekozen(_model);
-        _tip.Text = IsGroot(Onderdelen.Gekozen(_formaat)) && model is "realvis" or "juggernaut" or "pony"
-            ? "Tip: grote formaten werken alleen goed met FLUX en Z-Image. RealVisXL, Juggernaut en Pony gaan daarboven dingen dubbel tekenen; kies een gewoon formaat en gebruik Vergroot 2×."
-            : Beeldstijl.Van(Onderdelen.Gekozen(_stijl)).Tip(model);
+        var modellen = GekozenModellen();
+        var stijl = Beeldstijl.Van(Onderdelen.Gekozen(_stijl));
+        if (modellen.Count == 0)
+        {
+            _tip.Text = "Vink minstens één beeldmodel aan.";
+        }
+        else if (IsGroot(Onderdelen.Gekozen(_formaat)) && modellen.Any(m => m is "realvis" or "juggernaut" or "cyberrealistic" or "pony"))
+        {
+            _tip.Text = "Tip: grote formaten werken alleen goed met FLUX en Z-Image. RealVisXL, Juggernaut, CyberRealistic en Pony gaan daarboven dingen dubbel tekenen; kies een gewoon formaat en gebruik Vergroot 2×.";
+        }
+        else
+        {
+            _tip.Text = string.Join("\n", modellen.Select(stijl.Tip).Where(t => t.Length > 0).Distinct());
+        }
+
         _tip.Visibility = _tip.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _tip.Foreground = Bouw.Kleur("AccentBrush");
     }
@@ -378,7 +391,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         try
         {
             _status.Text = "Omschrijving vertalen en verbeteren…";
-            var (verbeterd, fout) = await Promptschrijver.VerbeterAsync(tekst, Promptsoort.Beeld, Onderdelen.Gekozen(_model));
+            var (verbeterd, fout) = await Promptschrijver.VerbeterAsync(tekst, Promptsoort.Beeld, EersteModel());
             if (verbeterd is not null)
             {
                 // De stijl blijft in zijn eigen vak; die komt er bij Maak beeld achter.
@@ -410,48 +423,6 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         if (negatief.Length == 0 || Beeldstijl.Alle.Any(s => s.Negatief == negatief))
         {
             _negatief.Text = stijl.Negatief;
-        }
-    }
-
-    private async Task MaakAsync()
-    {
-        var tekst = _omschrijving.Text.Trim();
-        if (tekst.Length == 0)
-        {
-            _status.Text = "Typ eerst een omschrijving van het beeld.";
-            return;
-        }
-
-        if (!LeesSeed(out var seed))
-        {
-            return;
-        }
-
-        ZetBezig(true);
-        string? opmerking = null;
-        try
-        {
-            // De omschrijving zoals je hem typte, met het vak Stijltekst erachter: niets vertaald.
-            var prompt = Beeldstijl.Samen(tekst, _stijltekst.Text);
-            var formaat = Onderdelen.Gekozen(_formaat).Split('x');
-
-            await VoerUitAsync(new BeeldOpdracht
-            {
-                Beeldmodel = Onderdelen.Gekozen(_model),
-                Prompt = prompt,
-                Negatief = _negatief.Text.Trim(),
-                Breedte = int.Parse(formaat[0], Bouw.Nl),
-                Hoogte = int.Parse(formaat[1], Bouw.Nl),
-                Seed = seed,
-            }, opmerking, async stand =>
-            {
-                await ToonAsync(stand.Bestand!, prompt, stand);
-                _status.Text = $"{opmerking}Klaar - seed {stand.Seed}.";
-            });
-        }
-        finally
-        {
-            ZetBezig(false);
         }
     }
 
@@ -562,7 +533,9 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
     private void ZetBezig(bool bezig)
     {
-        _maak.IsEnabled = _verbeterKnop.IsEnabled = _stijl.IsEnabled = _pasToe.IsEnabled = _verwerk.IsEnabled = _kontextKnop.IsEnabled = !bezig;
+        // Zet in wachtrij blijft aan: de wachtrij is los van wat je hier met één beeld doet (de broker geeft de beurten).
+        _bezig = bezig;
+        _verbeterKnop.IsEnabled = _stijl.IsEnabled = _pasToe.IsEnabled = _verwerk.IsEnabled = _kontextKnop.IsEnabled = !bezig;
         _voortgang.Value = 0;
         _voortgang.Visibility = bezig ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -578,6 +551,7 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
         _bestand = bestand;
         _prompt = prompt;
+        _toonTeller++;
         _beeld.Source = beeld;
         _geenBeeld.Visibility = Visibility.Collapsed;
         _tekenlaag.Wis();
