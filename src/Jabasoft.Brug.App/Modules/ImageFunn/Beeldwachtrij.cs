@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Jabasoft.Brug.App.Diensten;
+using Jabasoft.Brug.App.Layout;
 
 namespace Jabasoft.Brug.App.Modules.ImageFunn;
 
@@ -24,21 +25,30 @@ public sealed class WachtrijTaak
     public string? Melding { get; set; }
 
     public double Voortgang { get; set; }
+
+    /// <summary>Bij een beschrijving: wat het model zag (beschrijving, uitgelezen tekst of prompt).</summary>
+    public string? Tekst { get; set; }
+
+    public DateTimeOffset? GestartOp { get; set; }
+
+    public DateTimeOffset? KlaarOp { get; set; }
 }
 
 /// <summary>
-/// Eén opdracht in de wachtrij. Een beeld: één prompt met een of meer beeldmodellen, elk een taak. Een video of een
-/// film: één taak (video in beide fasen achter elkaar, film als volledige opdracht aan de beeldservice).
+/// Eén opdracht in de wachtrij, met (nieuw) één taak. Een beeld: één prompt voor één beeldmodel (meerdere modellen zijn
+/// meerdere opdrachten met dezelfde seed). Een video: beide fasen achter elkaar. Een film: de volledige opdracht aan de
+/// beeldservice. Een beschrijving: een beeld laten lezen door het beeldmodel van de broker.
 /// </summary>
 public sealed class WachtrijOpdracht
 {
     public const string Beeld = "beeld";
     public const string Video = "video";
     public const string Film = "film";
+    public const string Tekst = "tekst";
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
 
-    /// <summary>"beeld", "video" of "film".</summary>
+    /// <summary>"beeld", "video", "film" of "tekst" (Beeld naar tekst).</summary>
     public string Soort { get; set; } = Beeld;
 
     /// <summary>De prompt zoals hij naar het model gaat (omschrijving met de stijltekst erachter).</summary>
@@ -76,6 +86,28 @@ public sealed class WachtrijOpdracht
     public string? FilmJson { get; set; }
 
     public int Scenes { get; set; }
+
+    // ---- beschrijving (Beeld naar tekst; het beeld staat in Bron)
+
+    /// <summary>"beschrijving", "ocr" of "prompt".</summary>
+    public string Doel { get; set; } = "beschrijving";
+
+    public string Wens { get; set; } = string.Empty;
+
+    /// <summary>Een nieuwe opdracht met dezelfde instellingen en alles wachtend; bij beeld en video met een nieuwe seed (dezelfde seed geeft hetzelfde resultaat).</summary>
+    public WachtrijOpdracht Kopie()
+    {
+        var kopie = (WachtrijOpdracht)MemberwiseClone();
+        kopie.Id = Guid.NewGuid().ToString("N")[..8];
+        kopie.GemaaktOp = DateTimeOffset.Now;
+        kopie.Taken = Taken.Select(t => new WachtrijTaak { Model = t.Model }).ToList();
+        if (Soort is Beeld or Video)
+        {
+            kopie.Seed = Random.Shared.Next(0, int.MaxValue);
+        }
+
+        return kopie;
+    }
 }
 
 
@@ -116,6 +148,15 @@ public static partial class Beeldwachtrij
 
     public static IReadOnlyList<WachtrijOpdracht> Opdrachten => Lijst;
 
+    private const string VoorkeurGroeperen = "ImageFunn.WachtrijGroeperen";
+
+    /// <summary>Per model groeperen (scheelt wisselen): wat voor het geladen model wacht gaat voor. Uit = strikt op volgorde van de lijst.</summary>
+    public static bool Groeperen
+    {
+        get => Voorkeuren.Lees(VoorkeurGroeperen, "ja") != "nee";
+        set => Voorkeuren.Bewaar(VoorkeurGroeperen, value ? "ja" : "nee");
+    }
+
     /// <summary>De lus loopt: er is (of wordt) een taak gemaakt.</summary>
     public static bool Loopt { get; private set; }
 
@@ -143,14 +184,34 @@ public static partial class Beeldwachtrij
     /// <summary>Zet een beeldopdracht voor elk gekozen model in de wachtrij; begint zodra de kaart vrij is (tenzij gepauzeerd).</summary>
     public static WachtrijOpdracht VoegToe(string prompt, string negatief, int breedte, int hoogte, int seed, IEnumerable<string> modellen)
     {
-        var opdracht = new WachtrijOpdracht { Prompt = prompt, Negatief = negatief, Breedte = breedte, Hoogte = hoogte, Seed = seed };
+        WachtrijOpdracht? laatste = null;
         foreach (var model in modellen.Distinct())
         {
-            opdracht.Taken.Add(new WachtrijTaak { Model = model });
+            laatste = VoegToe(new WachtrijOpdracht
+            {
+                Prompt = prompt,
+                Negatief = negatief,
+                Breedte = breedte,
+                Hoogte = hoogte,
+                Seed = seed,
+                Taken = [new WachtrijTaak { Model = model }],
+            });
         }
 
-        return VoegToe(opdracht);
+        return laatste ?? throw new ArgumentException("Geen model gekozen.", nameof(modellen));
     }
+
+    /// <summary>Zet een beeld klaar om te laten beschrijven (Beeld naar tekst): <paramref name="doel"/> is "beschrijving", "ocr" of "prompt".</summary>
+    public static WachtrijOpdracht VoegTekstToe(string beeld, string doel, string wens) =>
+        VoegToe(new WachtrijOpdracht
+        {
+            Soort = WachtrijOpdracht.Tekst,
+            Prompt = Path.GetFileName(beeld),
+            Bron = beeld,
+            Doel = doel,
+            Wens = wens,
+            Taken = [new WachtrijTaak { Model = WachtrijOpdracht.Tekst }],
+        });
 
     /// <summary>Zet een video (beide fasen achter elkaar) in de wachtrij. <paramref name="bron"/> is leeg bij Tekst naar video.</summary>
     public static WachtrijOpdracht VoegVideoToe(string prompt, string? bron, int breedte, int hoogte, int seconden, int seed, string kwaliteit, string negatief, int tussenbeelden, string videomodel) =>
@@ -192,15 +253,52 @@ public static partial class Beeldwachtrij
         return opdracht;
     }
 
-    /// <summary>Haalt wat nog wacht van een opdracht weg; de opdracht zelf blijft staan zolang er resultaat of een lopende taak is.</summary>
+    /// <summary>Haalt een opdracht uit de lijst (een resultaat zelf blijft staan). Een taak die nu loopt blijft; stop die eerst.</summary>
     public static void Verwijder(WachtrijOpdracht opdracht)
     {
-        opdracht.Taken.RemoveAll(t => t.Status == WachtrijTaak.Wachtend);
+        opdracht.Taken.RemoveAll(t => t.Status != WachtrijTaak.Bezig);
         if (opdracht.Taken.Count == 0)
         {
             Lijst.Remove(opdracht);
         }
 
+        Bewaar();
+        Veranderd?.Invoke();
+    }
+
+    /// <summary>Zet een opdracht één plek omhoog (-1) of omlaag (+1), over andere opdrachten heen die nog wachten.</summary>
+    public static void Verplaats(WachtrijOpdracht opdracht, int richting)
+    {
+        var van = Lijst.IndexOf(opdracht);
+        var naar = van + richting;
+        while (naar >= 0 && naar < Lijst.Count && Lijst[naar].Taken.All(t => t.Status != WachtrijTaak.Wachtend))
+        {
+            naar += richting;
+        }
+
+        if (van < 0 || naar < 0 || naar >= Lijst.Count)
+        {
+            return;
+        }
+
+        Lijst.RemoveAt(van);
+        Lijst.Insert(naar, opdracht);
+        Bewaar();
+        Veranderd?.Invoke();
+    }
+
+    /// <summary>Zet een kopie met dezelfde instellingen (en een nieuwe seed) direct onder de opdracht, wachtend.</summary>
+    public static void Dupliceer(WachtrijOpdracht opdracht)
+    {
+        Lijst.Insert(Lijst.IndexOf(opdracht) + 1, opdracht.Kopie());
+        Bewaar();
+        Veranderd?.Invoke();
+        Start(false);
+    }
+
+    /// <summary>Er is iets aan een opdracht aangepast (bewerkt): bewaren en de lijst laten verversen.</summary>
+    public static void Aangepast()
+    {
         Bewaar();
         Veranderd?.Invoke();
     }
@@ -226,6 +324,7 @@ public static partial class Beeldwachtrij
             taak.Status = WachtrijTaak.Wachtend;
             taak.Melding = null;
             taak.Voortgang = 0;
+            taak.GestartOp = taak.KlaarOp = null;
         }
 
         Bewaar();
@@ -316,11 +415,12 @@ public static partial class Beeldwachtrij
     private static (WachtrijOpdracht? Opdracht, WachtrijTaak? Taak) Volgende()
     {
         (WachtrijOpdracht? Opdracht, WachtrijTaak? Taak) oudste = (null, null);
+        var groeperen = Groeperen;
         foreach (var opdracht in Lijst)
         {
             foreach (var taak in opdracht.Taken.Where(t => t.Status == WachtrijTaak.Wachtend))
             {
-                if (taak.Model == _laatsteModel)
+                if (groeperen && taak.Model == _laatsteModel)
                 {
                     return (opdracht, taak);
                 }
@@ -339,7 +439,11 @@ public static partial class Beeldwachtrij
         taak.Voortgang = 0;
         taak.JobId = null;
         taak.Bestand = null;
-        _laatsteModel = taak.Model;
+        taak.Tekst = null;
+        taak.GestartOp = DateTimeOffset.Now;
+        taak.KlaarOp = null;
+        // Een beschrijving laat het beeldservice-model los om het taalmodel ruimte te geven: daarna is er geen model geladen.
+        _laatsteModel = opdracht.Soort == WachtrijOpdracht.Tekst ? null : taak.Model;
         _stopGevraagd = false;
         _stop = new CancellationTokenSource();
         Bewaar();
@@ -354,6 +458,9 @@ public static partial class Beeldwachtrij
                     break;
                 case WachtrijOpdracht.Film:
                     await FilmAsync(opdracht, taak);
+                    break;
+                case WachtrijOpdracht.Tekst:
+                    await TekstAsync(opdracht, taak);
                     break;
                 default:
                     await BeeldAsync(opdracht, taak);
@@ -382,6 +489,7 @@ public static partial class Beeldwachtrij
             _huidigJob = _huidigComfy = null;
         }
 
+        taak.KlaarOp = DateTimeOffset.Now;
         App.AppLog.Schrijf("imagefunn", $"Wachtrij: {opdracht.Soort} {taak.Model} {taak.Status}{(taak.Status == WachtrijTaak.Klaar ? "" : $" - {taak.Melding}")}");
         Bewaar();
         Veranderd?.Invoke();

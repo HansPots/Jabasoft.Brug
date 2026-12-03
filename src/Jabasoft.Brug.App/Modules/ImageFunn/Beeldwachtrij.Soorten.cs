@@ -109,6 +109,51 @@ public static partial class Beeldwachtrij
         Rond(taak, stand.Bestand ?? throw new WachtrijTaakMislukt("De beeldservice gaf geen film terug."), $"{opdracht.Scenes} scènes");
     }
 
+    // ---------------------------------------------------------------- beschrijving (Beeld naar tekst)
+
+    /// <summary>
+    /// Een beeld laten lezen door het beeldmodel van de broker, met dezelfde instructies als Beeld naar tekst. Het
+    /// resultaat staat bij de taak en is op de wachtrijpagina te lezen en te kopiëren.
+    /// </summary>
+    private static async Task TekstAsync(WachtrijOpdracht opdracht, WachtrijTaak taak)
+    {
+        if (opdracht.Bron is not { } bron || !File.Exists(bron))
+        {
+            throw new WachtrijTaakMislukt("Het beeld bestaat niet meer.");
+        }
+
+        taak.Melding = "Videogeheugen vrijmaken…";
+        Getik?.Invoke();
+        var vrij = await Beeldservice.MaakVideogeheugenVrijAsync();
+        taak.Melding = "Het model bekijkt het beeld…";
+        Getik?.Invoke();
+
+        var vraag = string.IsNullOrWhiteSpace(opdracht.Wens)
+            ? "Voer de opdracht uit op deze afbeelding."
+            : $"Voer de opdracht uit op deze afbeelding. Extra wens van de gebruiker: {opdracht.Wens.Trim()}";
+        var base64 = Convert.ToBase64String(await File.ReadAllBytesAsync(bron));
+        App.AppLog.Schrijf("imagefunn", $"Wachtrij: beeld lezen ({opdracht.Doel})");
+
+        var (tekst, fout, model) = await Taalvraag.VraagAsync(
+            "beeldModel",
+            [
+                new("system", BeeldNaarTekst.Instructie(opdracht.Doel) + (opdracht.Doel == "prompt" ? "" : " Antwoord in het Nederlands.")),
+                new("user", vraag, [base64]),
+            ],
+            $"Beeld naar tekst ({BeeldNaarTekst.DoelNaam(opdracht.Doel)}, wachtrij)",
+            temperatuur: opdracht.Doel == "ocr" ? 0.0 : 0.3,
+            limiet: TimeSpan.FromMinutes(10),
+            stop: _stop!.Token);
+
+        if (tekst is null)
+        {
+            throw new WachtrijTaakMislukt($"Mislukt: {fout}" + (vrij ? "" : " Er liep nog een beeld- of video-opdracht."));
+        }
+
+        taak.Tekst = tekst;
+        Rond(taak, bron, $"gelezen door {model}");
+    }
+
     // ---------------------------------------------------------------- hulp
 
     /// <summary>Meldingen van de beeldservice tijdens het wachten op de beurt, tot de opdracht zelf loopt.</summary>

@@ -21,7 +21,7 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// </summary>
 public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
 {
-    private static readonly (string Tag, string Naam)[] Doelen =
+    internal static readonly (string Tag, string Naam)[] Doelen =
     [
         ("beschrijving", "Beschrijving"),
         ("ocr", "Tekst uitlezen (OCR)"),
@@ -33,6 +33,7 @@ public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
     private readonly ComboBox _doel = Onderdelen.Keuze("Wat wil je weten?", Doelen, "beschrijving");
     private readonly TextBox _wens = new() { Header = "Extra wens (mag leeg)", PlaceholderText = "Bijvoorbeeld: let vooral op de kleding" };
     private readonly Button _lees;
+    private readonly Button _wachtrij;
     private readonly TextBlock _status = Bouw.Melding("Klaar.");
     private readonly TextBox _resultaat;
     private readonly Button _kopieer;
@@ -54,7 +55,9 @@ public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
         Onderdelen.MaakSleepvlak(kader, OntvangAsync);
 
         _lees = Bouw.Knop("Lees beeld", async (_, _) => await LeesAsync());
-        var links = new StackPanel { Spacing = 16, Children = { kader, _doel, _wens, _lees, _status } };
+        _wachtrij = Bouw.Knop("Zet in wachtrij", (_, _) => ZetInWachtrij(), "AccentBrushLight");
+        ToolTipService.SetToolTip(_wachtrij, "Zet dit beeld klaar in de wachtrij (ImageFunn › Wachtrij) om te laten lezen. De uitkomst lees je daar. Handig voor meerdere beelden achter elkaar.");
+        var links = new StackPanel { Spacing = 16, Children = { kader, _doel, _wens, Onderdelen.Knoppen(_lees, _wachtrij), _status } };
 
         _resultaat = new TextBox
         {
@@ -162,6 +165,19 @@ public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
         return true;
     }
 
+    /// <summary>Zet het beeld met de gekozen vraag en extra wens in de wachtrij; daarna kun je een volgend beeld kiezen.</summary>
+    private void ZetInWachtrij()
+    {
+        if (_pad is null)
+        {
+            _status.Text = "Kies eerst een beeld.";
+            return;
+        }
+
+        Beeldwachtrij.VoegTekstToe(_pad, Onderdelen.Gekozen(_doel), _wens.Text.Trim());
+        _status.Text = $"In de wachtrij gezet ({Path.GetFileName(_pad)}). Lees de uitkomst bij ImageFunn › Wachtrij.";
+    }
+
     private async Task LeesAsync()
     {
         if (_pad is null)
@@ -225,7 +241,9 @@ public sealed class BeeldNaarTekst : UserControl, IOntvangtBeeld
         _status.Text = "Gekopieerd naar het klembord.";
     }
 
-    private static string Instructie(string doel) => doel switch
+    internal static string DoelNaam(string doel) => Doelen.FirstOrDefault(d => d.Tag == doel).Naam ?? doel;
+
+    internal static string Instructie(string doel) => doel switch
     {
         "ocr" =>
             "Je leest tekst uit een afbeelding (OCR). Neem ALLE zichtbare tekst letterlijk over, teken voor teken, " +
