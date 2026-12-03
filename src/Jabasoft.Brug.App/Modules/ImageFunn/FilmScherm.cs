@@ -108,6 +108,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     private readonly Canvas _tijdlijn = new() { Height = 96 };
     private readonly ScrollViewer _tijdlijnScroll;
     private readonly Button _maak;
+    private readonly Button _wachtrij;
     private readonly Button _voorvertoning;
     private readonly Button _stop;
     private readonly Button _speelKlaar;
@@ -174,6 +175,9 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
         _voorvertoning = Bouw.Knop("Voorvertoning", async (_, _) => await MaakFilmAsync(alleenVoorvertoning: true), "AccentBrushLight");
         ToolTipService.SetToolTip(_voorvertoning, "Eerst van elke scène een voorvertoning (de eerste helft van het rekenwerk, nog grof). Bevalt een scène niet: "
                                                   + "'Deze scène opnieuw' bij stap 2 en nog eens Voorvertoning. Maak film maakt daarna precies deze scènes af. Alleen bij 'Eigen beeld per scène'.");
+        _wachtrij = Bouw.Knop("Zet in wachtrij", async (_, _) => await ZetFilmInWachtrijAsync(), "AccentBrushLight");
+        ToolTipService.SetToolTip(_wachtrij, "Zet de hele film klaar in de wachtrij (ImageFunn › Wachtrij), met de scènes en instellingen van nu. Hij begint zodra de videokaart vrij is; "
+                                             + "de film staat daarna bij Eerder gemaakte films. Cast-beelden (en met controle ook de sleutelbeelden) moeten er al zijn.");
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
         _speelKlaar = Bouw.Knop("Speel wat klaar is", (_, _) => SpeelKlaar(), "AccentBrushLight");
         ToolTipService.SetToolTip(_speelKlaar, "Speelt de scènes die al klaar zijn achter elkaar af, ook terwijl de film nog gemaakt wordt.");
@@ -187,6 +191,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             Children =
             {
                 Onderdelen.Knoppen(_voorvertoning, _maak, _stop, _speelKlaar, _toonFilm, _inMap),
+                Onderdelen.Knoppen(_wachtrij),
                 Bouw.Kop("EERDER GEMAAKTE FILMS"),
                 _galerijMelding,
                 _galerij,
@@ -844,6 +849,55 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
             _jobId = null;
             ZetBezig(false);
             VernieuwStappen();
+        }
+    }
+
+    /// <summary>
+    /// Zet de hele film klaar in de wachtrij, met dezelfde voorbereiding als Maak film (Engelse tekst afleiden, cast en
+    /// sleutelbeelden controleren) maar zonder cast-beelden te maken: die moeten er al zijn. De opdracht wordt nu vastgelegd;
+    /// de beeldservice maakt de film later zelf, en gemaakte scènes worden hergebruikt.
+    /// </summary>
+    private async Task ZetFilmInWachtrijAsync()
+    {
+        if (_scenes.Any(s => string.IsNullOrWhiteSpace(s.Gebeurt) && string.IsNullOrWhiteSpace(s.Beeld)))
+        {
+            _status.Text = "Elke scène heeft een omschrijving nodig ('Wat gebeurt er?' bij stap 2).";
+            ToonTab(4);
+            return;
+        }
+
+        ZetBezig(true);
+        try
+        {
+            if (!await LeidAfMissendeAsync())
+            {
+                return;
+            }
+
+            if (_castGebruik.IsChecked == true && _cast.Count > 0 && _cast.Any(c => c.Referentie is not { } p || !File.Exists(p)))
+            {
+                _status.Text = "De beelden van de cast zijn nog niet allemaal gemaakt. Maak ze eerst (stap Cast); 'Maak film' doet dat ook, maar de wachtrij niet.";
+                return;
+            }
+
+            if (_controleer.IsChecked == true && NodigeSleutelbeelden().Count > 0)
+            {
+                _status.Text = "De sleutelbeelden zijn nog niet gemaakt. Maak en controleer ze eerst bij stap 4 (Beelden), of zet 'Sleutelbeelden eerst laten controleren' uit bij stap 1.";
+                ToonTab(3);
+                return;
+            }
+
+            var opdracht = Opdracht("film");
+            Beeldwachtrij.VoegFilmToe(opdracht, opdracht.Prompt.Length > 0 ? opdracht.Prompt : _scenes[0].Gebeurt);
+            _status.Text = $"Film in de wachtrij gezet ({_scenes.Count} scènes). Volg hem bij ImageFunn › Wachtrij; hij staat daarna bij Eerder gemaakte films.";
+        }
+        catch (Exception fout)
+        {
+            _status.Text = Beeldservice.Foutmelding(fout);
+        }
+        finally
+        {
+            ZetBezig(false);
         }
     }
 

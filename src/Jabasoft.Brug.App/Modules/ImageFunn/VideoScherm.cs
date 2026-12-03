@@ -60,7 +60,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         ["comfy_a14b"] = "wan22_a14b_i2v",
     };
 
-    private const int Fps = 16;
+    internal const int Fps = 16;
 
     private readonly bool _vanBeeld;
 
@@ -80,6 +80,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     private readonly Button _afmaken;
     private readonly Button _helemaal;
     private readonly Button _verbeterKnop;
+    private readonly Button _wachtrij;
     private readonly Button _stop;
     private readonly ProgressBar _voortgang = Onderdelen.Voortgang();
     private readonly TextBlock _status = Bouw.Melding("Klaar voor een opdracht.");
@@ -169,6 +170,8 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         ToolTipService.SetToolTip(_verbeterKnop, "Het chatmodel maakt van je omschrijving een Engelse prompt en zet die terug in het tekstvak.");
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
         _stop.IsEnabled = false;
+        _wachtrij = Bouw.Knop("Zet in wachtrij", (_, _) => ZetInWachtrij(), "AccentBrushLight");
+        ToolTipService.SetToolTip(_wachtrij, "Zet de video klaar in de wachtrij (ImageFunn › Wachtrij): voorvertoning en afmaken achter elkaar, zodra de videokaart vrij is. Je kunt dan meteen een volgende klaarzetten.");
 
         ToolTipService.SetToolTip(_kwaliteit, "Snel: 4 stappen (Lightning). Goed: de eerste helft zonder Lightning en met guidance - levendiger beweging, ongeveer twee keer zo lang.");
         ToolTipService.SetToolTip(_vloeiend, "RIFE rekent tussen elk paar beelden een extra beeld uit, zodat de 16 beelden per seconde van A14B er 32 worden. Kost een paar seconden extra, alleen bij afmaken.");
@@ -180,7 +183,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         foreach (var deel in new UIElement[]
                  {
                      _omschrijving, _negatief, Onderdelen.Knoppen(_verbeterKnop), keuzes, _vloeiend,
-                     Onderdelen.Knoppen(_maak, _afmaken, _helemaal, _stop), _voortgang, _status,
+                     Onderdelen.Knoppen(_maak, _afmaken, _helemaal, _stop), Onderdelen.Knoppen(_wachtrij), _voortgang, _status,
                  })
         {
             opdracht.Children.Add(deel);
@@ -211,6 +214,27 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
 
         Loaded += async (_, _) => await VerversAsync();
         Unloaded += (_, _) => _speler.MediaPlayer?.Pause();
+
+        // Een video uit de wachtrij is klaar: Eerder gemaakt ververst, ook als je hier wachtte.
+        Loaded += (_, _) => Beeldwachtrij.TaakKlaar += WachtrijTaakKlaar;
+        Unloaded += (_, _) => Beeldwachtrij.TaakKlaar -= WachtrijTaakKlaar;
+    }
+
+    private async void WachtrijTaakKlaar(WachtrijOpdracht opdracht, WachtrijTaak taak, bool wachtrijLeeg)
+    {
+        if (opdracht.Soort != WachtrijOpdracht.Video)
+        {
+            return;
+        }
+
+        try
+        {
+            await VerversAsync();
+        }
+        catch (Exception fout)
+        {
+            App.AppLog.Schrijf("imagefunn", $"Wachtrij: lijst verversen mislukt ({fout.Message})");
+        }
     }
 
     /// <summary>Een beeld om te laten bewegen, gekozen, gesleept of doorgegeven door een ander scherm.</summary>
@@ -302,6 +326,29 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         var (bw, bh) = _bronMaat ?? (832, 480);
         var schaal = Math.Sqrt(double.Parse(keuze, Bouw.Nl) / (bw * bh));
         return (Math.Max(256, (int)Math.Round(bw * schaal / 16) * 16), Math.Max(256, (int)Math.Round(bh * schaal / 16) * 16));
+    }
+
+    /// <summary>Zet de video klaar in de wachtrij: voorvertoning en afmaken achter elkaar, met een eigen seed.</summary>
+    private void ZetInWachtrij()
+    {
+        var tekst = _omschrijving.Text.Trim();
+        if (_vanBeeld && _bronPad is null)
+        {
+            _status.Text = "Kies eerst een beeld om te laten bewegen.";
+            return;
+        }
+
+        if (tekst.Length == 0)
+        {
+            _status.Text = _vanBeeld ? "Beschrijf eerst wat er beweegt." : "Beschrijf eerst de scène.";
+            return;
+        }
+
+        var (breedte, hoogte) = Maat();
+        Beeldwachtrij.VoegVideoToe(tekst, _vanBeeld ? _bronPad : null, breedte, hoogte, int.Parse(Onderdelen.Gekozen(_duur), Bouw.Nl),
+            Random.Shared.Next(0, int.MaxValue), Onderdelen.Gekozen(_kwaliteit), _negatief.Text.Trim(), _vloeiend.IsChecked == true ? 2 : 1,
+            Onderdelen.Gekozen(_videomodel));
+        _status.Text = "In de wachtrij gezet. Volg hem bij ImageFunn › Wachtrij; het resultaat komt hieronder bij Eerder gemaakt.";
     }
 
     /// <summary>Fase 1 (en bij <paramref name="meteenAf"/> meteen fase 2): een nieuwe voorvertoning met een nieuwe seed.</summary>
@@ -405,12 +452,12 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         await VerversAsync();
     }
 
-    private static string Werkstroom(string videomodel) =>
+    internal static string Werkstroom(string videomodel) =>
         Werkstromen.TryGetValue(videomodel, out var werkstroom) ? werkstroom : Werkstromen[Videomodellen[0].Tag];
 
     private string Onderdeel(string fase) => $"{(_vanBeeld ? "Beeld naar video" : "Tekst naar video")} ({fase})";
 
-    private static Dictionary<string, object?> Invoer(string prompt, string bron, int breedte, int hoogte, int seconden, int seed, string kwaliteit, string negatief)
+    internal static Dictionary<string, object?> Invoer(string prompt, string bron, int breedte, int hoogte, int seconden, int seed, string kwaliteit, string negatief)
     {
         var invoer = new Dictionary<string, object?>
         {
@@ -574,7 +621,7 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     /// meta.json in de vorm van de beeldservice). De beeldservice leest nieuwe mappen bij elke lijst in, dus hij staat
     /// meteen in "Eerder gemaakt".
     /// </summary>
-    private static BeeldJobStatus ZetInGalerij(string mp4, string prompt, string? bron, int breedte, int hoogte, int frames, int seed, string kwaliteit, string videomodel)
+    internal static BeeldJobStatus ZetInGalerij(string mp4, string prompt, string? bron, int breedte, int hoogte, int frames, int seed, string kwaliteit, string videomodel)
     {
         var id = Guid.NewGuid().ToString("N")[..12];
         var map = Path.Combine(Beeldservice.Uitvoermap, id);

@@ -43,6 +43,8 @@ public static class Menukaart
                 "Een video maken uit een omschrijving.", Fase: 4),
             new("imagefunn.film", "Film maken", "",
                 "Een verhaal in scènes, met cast, sleutelbeelden en de film.", Fase: 4),
+            new("imagefunn.wachtrij", "Wachtrij", "",
+                "Opdrachten die klaarstaan om gemaakt te worden, per model: hervatten, pauzeren, stoppen en opnieuw proberen.", Fase: 4),
             new("imagefunn.content", "Content", "",
                 "Alle gemaakte beelden, video's en films in groepen en met labels; een groep uitzetten verbergt hem in de andere schermen.", Fase: 4),
         ]),

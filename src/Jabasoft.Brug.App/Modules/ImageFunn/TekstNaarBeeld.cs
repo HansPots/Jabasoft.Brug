@@ -230,15 +230,15 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
 
         // Opdracht | Beeld, daaronder de galerij over de volle breedte; alles schuifbaar en onthouden.
         var boven = new Blokkenraster("imagefunn.tekstnaarbeeld.boven", false,
-            Blokkenraster.Kolom(480,
-                Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Opdracht", opdracht)), 3),
-                Blokkenraster.Deel(Blokkenraster.Rek(MaakWachtrijPaneel()), 2)),
+            // Een compleet kader; de inhoud scrolt erbinnen.
+            Blokkenraster.Kolom(480, Blokkenraster.Deel(Bouw.Paneel("Opdracht", Blokkenraster.Rol(opdracht)))),
             Blokkenraster.Rest(1, Blokkenraster.Deel(Bouw.Paneel("Beeld", beeld))));
         Content = new Blokkenraster("imagefunn.tekstnaarbeeld",
             Blokkenraster.Rest(1,
                 Blokkenraster.Deel(boven, 3),
                 Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Galerij", galerij, "eerder gemaakt")), 1)));
 
+        KoppelWachtrij();
         Loaded += async (_, _) => await VerversAsync();
     }
 

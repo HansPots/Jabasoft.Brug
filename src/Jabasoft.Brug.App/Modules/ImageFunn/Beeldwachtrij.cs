@@ -26,10 +26,20 @@ public sealed class WachtrijTaak
     public double Voortgang { get; set; }
 }
 
-/// <summary>Eén opdracht uit Tekst naar beeld: één prompt met een of meer beeldmodellen, elk een taak.</summary>
+/// <summary>
+/// Eén opdracht in de wachtrij. Een beeld: één prompt met een of meer beeldmodellen, elk een taak. Een video of een
+/// film: één taak (video in beide fasen achter elkaar, film als volledige opdracht aan de beeldservice).
+/// </summary>
 public sealed class WachtrijOpdracht
 {
+    public const string Beeld = "beeld";
+    public const string Video = "video";
+    public const string Film = "film";
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>"beeld", "video" of "film".</summary>
+    public string Soort { get; set; } = Beeld;
 
     /// <summary>De prompt zoals hij naar het model gaat (omschrijving met de stijltekst erachter).</summary>
     public string Prompt { get; set; } = string.Empty;
@@ -46,22 +56,47 @@ public sealed class WachtrijOpdracht
     public DateTimeOffset GemaaktOp { get; set; } = DateTimeOffset.Now;
 
     public List<WachtrijTaak> Taken { get; set; } = [];
+
+    // ---- video
+
+    /// <summary>Het beeld dat laat bewegen moet worden; leeg bij Tekst naar video (dan tekent de beeldservice eerst een beginbeeld bij de prompt).</summary>
+    public string? Bron { get; set; }
+
+    public int Seconden { get; set; } = 3;
+
+    /// <summary>"snel" of "goed".</summary>
+    public string Kwaliteit { get; set; } = "snel";
+
+    /// <summary>Tussenbeelden (RIFE) maal dit aantal; 2 = vloeiend.</summary>
+    public int Tussenbeelden { get; set; } = 2;
+
+    // ---- film
+
+    /// <summary>De hele filmopdracht (scènes, cast, instellingen) zoals hij bij het klaarzetten was, als JSON.</summary>
+    public string? FilmJson { get; set; }
+
+    public int Scenes { get; set; }
 }
 
+
+/// <summary>Een taak die niet lukte om een reden van de taak zelf (de service meldt een fout): de wachtrij gaat gewoon door.</summary>
+public sealed class WachtrijTaakMislukt(string melding) : Exception(melding);
+
 /// <summary>
-/// De wachtrij van ImageFunn › Tekst naar beeld: opdrachten die klaarstaan, elk met een of meer beeldmodellen. Een
-/// opdracht begint zodra de videokaart vrij is (de beurt vraagt <see cref="Beeldservice"/> zelf bij de broker) en de
-/// wachtrij loopt vanzelf door tot er niets meer wacht.
+/// De wachtrij van ImageFunn: opdrachten die klaarstaan voor beeld (Tekst naar beeld), video (Beeld naar video en Tekst
+/// naar video) en film. Een opdracht begint zodra de videokaart vrij is (de beurt vraagt de beeldservice of de broker
+/// zelf) en de wachtrij loopt vanzelf door tot er niets meer wacht. Wat elke soort doet staat in
+/// Beeldwachtrij.Soorten.cs.
 ///
-/// Een model wisselen kost 15 tot 35 seconden (de beeldservice start opnieuw om geheugen vrij te maken), dus de
-/// wachtrij werkt per model: wat nog wacht voor het model dat nu geladen is, gaat eerst. Pas daarna komt het volgende
-/// model aan de beurt.
+/// Een model wisselen kost 15 tot 35 seconden (de beeldservice start opnieuw om geheugen vrij te maken) en ComfyUI
+/// starten duurt nog langer, dus de wachtrij werkt per model: wat nog wacht voor het model dat nu geladen is, gaat
+/// eerst. Pas daarna komt het volgende model aan de beurt. Alle video's hebben samen één "model".
 ///
 /// Los van het scherm, zodat de wachtrij doorloopt als je naar een ander scherm gaat. Alles gebeurt op de UI-thread
 /// (aanroepen vanuit het scherm, voortgang en gebeurtenissen). De wachtrij wordt bewaard in
 /// ImageFunn\wachtrij.json; na een herstart van de Brug begint hij pas weer na Hervat of na een nieuwe opdracht.
 /// </summary>
-public static class Beeldwachtrij
+public static partial class Beeldwachtrij
 {
     private static readonly TimeSpan Peilen = TimeSpan.FromSeconds(0.7);
 
@@ -72,7 +107,12 @@ public static class Beeldwachtrij
     private static CancellationTokenSource? _stop;
     private static bool _stopGevraagd;
     private static string? _laatsteModel;
+
+    /// <summary>Het id van de opdracht bij de beeldservice die nu loopt, of null.</summary>
     private static string? _huidigJob;
+
+    /// <summary>Het id van de ComfyUI-taak bij de broker die nu loopt, of null.</summary>
+    private static string? _huidigComfy;
 
     public static IReadOnlyList<WachtrijOpdracht> Opdrachten => Lijst;
 
@@ -87,18 +127,20 @@ public static class Beeldwachtrij
 
     public static int Wachtend => Lijst.SelectMany(o => o.Taken).Count(t => t.Status == WachtrijTaak.Wachtend);
 
+    public static bool HeeftAfgehandeld => Lijst.SelectMany(o => o.Taken).Any(t => t.Status is WachtrijTaak.Klaar or WachtrijTaak.Mislukt or WachtrijTaak.Gestopt);
+
     /// <summary>De samenstelling van de wachtrij is veranderd (iets erbij, weg of van status gewisseld).</summary>
     public static event Action? Veranderd;
 
     /// <summary>Alleen de tekst of voortgang van de lopende taak is veranderd.</summary>
     public static event Action? Getik;
 
-    /// <summary>Een taak is klaar en heeft een beeld. De tweede waarde: er wacht niets meer (de wachtrij is leeg).</summary>
+    /// <summary>Een taak is klaar en heeft een resultaat. De derde waarde: er wacht niets meer (de wachtrij is leeg).</summary>
     public static event Action<WachtrijOpdracht, WachtrijTaak, bool>? TaakKlaar;
 
     // ---------------------------------------------------------------- beheren
 
-    /// <summary>Zet een opdracht voor elk gekozen model in de wachtrij; begint zodra de kaart vrij is (tenzij gepauzeerd).</summary>
+    /// <summary>Zet een beeldopdracht voor elk gekozen model in de wachtrij; begint zodra de kaart vrij is (tenzij gepauzeerd).</summary>
     public static WachtrijOpdracht VoegToe(string prompt, string negatief, int breedte, int hoogte, int seed, IEnumerable<string> modellen)
     {
         var opdracht = new WachtrijOpdracht { Prompt = prompt, Negatief = negatief, Breedte = breedte, Hoogte = hoogte, Seed = seed };
@@ -107,6 +149,42 @@ public static class Beeldwachtrij
             opdracht.Taken.Add(new WachtrijTaak { Model = model });
         }
 
+        return VoegToe(opdracht);
+    }
+
+    /// <summary>Zet een video (beide fasen achter elkaar) in de wachtrij. <paramref name="bron"/> is leeg bij Tekst naar video.</summary>
+    public static WachtrijOpdracht VoegVideoToe(string prompt, string? bron, int breedte, int hoogte, int seconden, int seed, string kwaliteit, string negatief, int tussenbeelden, string videomodel) =>
+        VoegToe(new WachtrijOpdracht
+        {
+            Soort = WachtrijOpdracht.Video,
+            Prompt = prompt,
+            Bron = bron,
+            Breedte = breedte,
+            Hoogte = hoogte,
+            Seconden = seconden,
+            Seed = seed,
+            Kwaliteit = kwaliteit,
+            Negatief = negatief,
+            Tussenbeelden = tussenbeelden,
+            Taken = [new WachtrijTaak { Model = videomodel }],
+        });
+
+    /// <summary>Zet een hele film in de wachtrij, zoals de opdracht nu is (scènes, cast en instellingen).</summary>
+    public static WachtrijOpdracht VoegFilmToe(BeeldOpdracht film, string titel) =>
+        VoegToe(new WachtrijOpdracht
+        {
+            Soort = WachtrijOpdracht.Film,
+            Prompt = titel,
+            Breedte = film.Breedte,
+            Hoogte = film.Hoogte,
+            Kwaliteit = film.Kwaliteit,
+            Scenes = film.Scenes.Count,
+            FilmJson = JsonSerializer.Serialize(film),
+            Taken = [new WachtrijTaak { Model = WachtrijOpdracht.Film }],
+        });
+
+    private static WachtrijOpdracht VoegToe(WachtrijOpdracht opdracht)
+    {
         Lijst.Add(opdracht);
         Bewaar();
         Veranderd?.Invoke();
@@ -127,7 +205,7 @@ public static class Beeldwachtrij
         Veranderd?.Invoke();
     }
 
-    /// <summary>Haalt alles weg dat klaar, mislukt of gestopt is (de beelden zelf blijven in de galerij).</summary>
+    /// <summary>Haalt alles weg dat klaar, mislukt of gestopt is (de resultaten zelf blijven staan).</summary>
     public static void WisAfgehandeld()
     {
         foreach (var opdracht in Lijst)
@@ -155,8 +233,6 @@ public static class Beeldwachtrij
         Start(false);
     }
 
-    public static bool HeeftAfgehandeld => Lijst.SelectMany(o => o.Taken).Any(t => t.Status is WachtrijTaak.Klaar or WachtrijTaak.Mislukt or WachtrijTaak.Gestopt);
-
     // ---------------------------------------------------------------- lopen
 
     /// <summary>Hervat of start de wachtrij (ook na een herstart van de Brug).</summary>
@@ -169,7 +245,7 @@ public static class Beeldwachtrij
         Veranderd?.Invoke();
     }
 
-    /// <summary>Stopt de taak die nu loopt (na zijn huidige stap) en pauzeert de wachtrij.</summary>
+    /// <summary>Stopt de taak die nu loopt (een beeld of film na zijn huidige stap, een video meteen) en pauzeert de wachtrij.</summary>
     public static async Task StopHuidigeAsync()
     {
         Gepauzeerd = true;
@@ -185,6 +261,11 @@ public static class Beeldwachtrij
             {
                 // De lus ziet zelf wat er van de taak geworden is.
             }
+        }
+
+        if (_huidigComfy is { } comfy)
+        {
+            await ComfyApi.AnnuleerAsync(comfy);
         }
 
         Veranderd?.Invoke();
@@ -225,7 +306,7 @@ public static class Beeldwachtrij
         finally
         {
             Loopt = false;
-            _huidigJob = null;
+            _huidigJob = _huidigComfy = null;
             Bewaar();
             Veranderd?.Invoke();
         }
@@ -257,6 +338,7 @@ public static class Beeldwachtrij
         taak.Melding = "Opdracht starten…";
         taak.Voortgang = 0;
         taak.JobId = null;
+        taak.Bestand = null;
         _laatsteModel = taak.Model;
         _stopGevraagd = false;
         _stop = new CancellationTokenSource();
@@ -265,57 +347,29 @@ public static class Beeldwachtrij
 
         try
         {
-            var jobId = await Beeldservice.StartAsync(new BeeldOpdracht
+            switch (opdracht.Soort)
             {
-                Beeldmodel = taak.Model,
-                Prompt = opdracht.Prompt,
-                Negatief = opdracht.Negatief,
-                Breedte = opdracht.Breedte,
-                Hoogte = opdracht.Hoogte,
-                Seed = opdracht.Seed,
-            }, new Progress<string>(tekst =>
-            {
-                // Een late melding mag de stand van de lopende taak niet overschrijven.
-                if (taak.Status == WachtrijTaak.Bezig && taak.JobId is null)
-                {
-                    taak.Melding = tekst;
-                    Getik?.Invoke();
-                }
-            }), _stop.Token);
-            taak.JobId = _huidigJob = jobId;
-            App.AppLog.Schrijf("imagefunn", $"Wachtrij: beeld maken ({taak.Model})");
-
-            while (true)
-            {
-                var stand = await Beeldservice.StatusAsync(jobId);
-                taak.Melding = stand.Stap;
-                taak.Voortgang = stand.Voortgang;
-                Getik?.Invoke();
-
-                if (stand.IsKlaar && stand.Bestand is not null)
-                {
-                    taak.Status = WachtrijTaak.Klaar;
-                    taak.Bestand = stand.Bestand;
-                    taak.Melding = $"seed {stand.Seed}";
-                    taak.Voortgang = 1;
+                case WachtrijOpdracht.Video:
+                    await VideoAsync(opdracht, taak);
                     break;
-                }
-
-                if (stand.IsMislukt)
-                {
-                    taak.Status = _stopGevraagd || stand.Eindmelding == "Gestopt." ? WachtrijTaak.Gestopt : WachtrijTaak.Mislukt;
-                    taak.Melding = stand.Eindmelding;
+                case WachtrijOpdracht.Film:
+                    await FilmAsync(opdracht, taak);
                     break;
-                }
-
-                await Task.Delay(Peilen);
+                default:
+                    await BeeldAsync(opdracht, taak);
+                    break;
             }
+        }
+        catch (WachtrijTaakMislukt fout)
+        {
+            taak.Status = _stopGevraagd || fout.Message == "Gestopt." ? WachtrijTaak.Gestopt : WachtrijTaak.Mislukt;
+            taak.Melding = fout.Message;
         }
         catch (Exception fout)
         {
             // De beeldservice of de broker ging niet goed: de rest van de wachtrij niet meteen op dezelfde fout laten lopen.
             taak.Status = _stopGevraagd ? WachtrijTaak.Gestopt : WachtrijTaak.Mislukt;
-            taak.Melding = _stopGevraagd ? "Gestopt." : Beeldservice.Foutmelding(fout);
+            taak.Melding = _stopGevraagd ? "Gestopt." : fout is BeeldserviceFout or HttpRequestException or TaskCanceledException ? Beeldservice.Foutmelding(fout) : fout.Message;
             if (!_stopGevraagd)
             {
                 Gepauzeerd = true;
@@ -325,10 +379,10 @@ public static class Beeldwachtrij
         {
             _stop?.Dispose();
             _stop = null;
-            _huidigJob = null;
+            _huidigJob = _huidigComfy = null;
         }
 
-        App.AppLog.Schrijf("imagefunn", $"Wachtrij: {taak.Model} {taak.Status}{(taak.Status == WachtrijTaak.Klaar ? "" : $" - {taak.Melding}")}");
+        App.AppLog.Schrijf("imagefunn", $"Wachtrij: {opdracht.Soort} {taak.Model} {taak.Status}{(taak.Status == WachtrijTaak.Klaar ? "" : $" - {taak.Melding}")}");
         Bewaar();
         Veranderd?.Invoke();
         if (taak.Status == WachtrijTaak.Klaar)
