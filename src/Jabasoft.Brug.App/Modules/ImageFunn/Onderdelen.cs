@@ -243,6 +243,12 @@ public interface IOntvangtBeeld
     Task OntvangAsync(string pad);
 }
 
+/// <summary>Een scherm dat meer beelden tegelijk kan overnemen (bijvoorbeeld meerdere beelden laten bewegen met dezelfde tekst).</summary>
+public interface IOntvangtBeelden
+{
+    Task OntvangMeerAsync(IReadOnlyList<string> paden);
+}
+
 /// <summary>
 /// Een beeld naar een ander ImageFunn-scherm sturen. Het venster opent dat
 /// scherm (zie MainWindow) en geeft het beeld door.
@@ -253,7 +259,12 @@ public static class Doorgeven
 
     public static event EventHandler<(string Scherm, string Tekst)>? TekstGevraagd;
 
+    public static event EventHandler<(string Scherm, IReadOnlyList<string> Paden)>? MeerGevraagd;
+
     public static void Naar(string scherm, string pad) => Gevraagd?.Invoke(null, (scherm, pad));
+
+    /// <summary>Meerdere beelden naar een ander scherm sturen.</summary>
+    public static void NaarMeer(string scherm, IReadOnlyList<string> paden) => MeerGevraagd?.Invoke(null, (scherm, paden));
 
     /// <summary>Een tekst (bijvoorbeeld een prompt) naar een ander scherm sturen.</summary>
     public static void TekstNaar(string scherm, string tekst) => TekstGevraagd?.Invoke(null, (scherm, tekst));

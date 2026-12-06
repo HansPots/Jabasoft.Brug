@@ -114,7 +114,7 @@ public sealed partial class ContentScherm : UserControl, IVerversbaar
         Content = new Blokkenraster("imagefunn.content",
             Blokkenraster.Kolom(340, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Groepen", groepen)))),
             Blokkenraster.Rest(1, Blokkenraster.Deel(Bouw.Paneel("Content", midden))),
-            Blokkenraster.Kolom(480, Blokkenraster.Deel(Blokkenraster.Rek(Bouw.Paneel("Gekozen", MaakKeuzepaneel())))));
+            Blokkenraster.Kolom(480, Blokkenraster.Deel(Bouw.Paneel("Gekozen", MaakKeuzepaneel()))));
 
         BouwGroepen();
         ToonKeuze();

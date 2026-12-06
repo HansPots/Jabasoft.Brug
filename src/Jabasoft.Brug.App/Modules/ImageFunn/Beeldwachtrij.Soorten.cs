@@ -93,20 +93,102 @@ public static partial class Beeldwachtrij
     // ---------------------------------------------------------------- film
 
     /// <summary>
-    /// Een hele film: de opdracht zoals hij bij het klaarzetten was gaat als geheel naar de beeldservice, die sleutelbeelden,
-    /// scènes en samenvoegen zelf doet en al gemaakte scènes hergebruikt. De scènes in Film maken tonen de stand niet;
-    /// de film staat na afloop bij "Eerder gemaakte films".
+    /// Een hele film, helemaal: eerst de cast-beelden die nog ontbreken (of opnieuw moeten), dan de film zelf, waarbij de
+    /// beeldservice sleutelbeelden, scènes en samenvoegen doet en al gemaakte scènes hergebruikt. Zo is niets vooraf nodig.
+    /// De scènes in Film maken tonen de stand niet; de film staat na afloop bij "Eerder gemaakte films".
     /// </summary>
     private static async Task FilmAsync(WachtrijOpdracht opdracht, WachtrijTaak taak)
     {
         var film = JsonSerializer.Deserialize<BeeldOpdracht>(opdracht.FilmJson ?? "")
                    ?? throw new WachtrijTaakMislukt("De filmopdracht is onleesbaar.");
+
+        var vanaf = 0.0;
+        var nodig = film.Cast.Where(c => c.Opnieuw || c.Referentie is not { } p || !File.Exists(p)).ToList();
+        if (nodig.Count > 0)
+        {
+            await CastAsync(taak, film, nodig);
+            vanaf = CastDeel;
+        }
+
+        ZetCastVerwijzingen(film);
+        film.Cast = [];
+        ControleerStop();
+
         var jobId = await Beeldservice.StartAsync(film, Melding(taak), _stop!.Token);
         taak.JobId = _huidigJob = jobId;
         App.AppLog.Schrijf("imagefunn", $"Wachtrij: film maken ({opdracht.Scenes} scènes)");
 
-        var stand = await VolgJobAsync(taak, jobId);
+        var stand = await VolgJobAsync(taak, jobId, "", vanaf, 1);
         Rond(taak, stand.Bestand ?? throw new WachtrijTaakMislukt("De beeldservice gaf geen film terug."), $"{opdracht.Scenes} scènes");
+    }
+
+    /// <summary>Hoeveel van de voortgangsbalk de cast-beelden van een film mogen beslaan (de rest is de film zelf).</summary>
+    private const double CastDeel = 0.15;
+
+    /// <summary>
+    /// Maakt de referentiebeelden die nog ontbreken en zet ze in <paramref name="film"/>. Scènes met zo'n speler, plek of
+    /// voorwerp krijgen een nieuw sleutelbeeld, want het oude hoort bij het oude voorbeeld.
+    /// </summary>
+    private static async Task CastAsync(WachtrijTaak taak, BeeldOpdracht film, List<CastItem> nodig)
+    {
+        if (nodig.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.Beeld)) is { } zonder)
+        {
+            throw new WachtrijTaakMislukt($"'{zonder.Naam}' heeft geen omschrijving voor het beeldmodel.");
+        }
+
+        // Een kopie van de filmopdracht met alleen de cast, zoals Film maken die naar de service stuurt.
+        var castOpdracht = JsonSerializer.Deserialize<BeeldOpdracht>(JsonSerializer.Serialize(film))!;
+        castOpdracht.Soort = "cast";
+        castOpdracht.Seed = Random.Shared.Next();
+        castOpdracht.Scenes = [];
+
+        ControleerStop();
+        var jobId = await Beeldservice.StartAsync(castOpdracht, Melding(taak, "Cast: "), _stop!.Token);
+        taak.JobId = _huidigJob = jobId;
+        App.AppLog.Schrijf("imagefunn", $"Wachtrij: {nodig.Count} cast-beelden maken");
+
+        var stand = await VolgJobAsync(taak, jobId, "Cast: ", 0, CastDeel);
+        if (stand.Cast.Count != film.Cast.Count)
+        {
+            throw new WachtrijTaakMislukt("De beeldservice gaf de cast niet terug.");
+        }
+
+        for (var i = 0; i < film.Cast.Count; i++)
+        {
+            film.Cast[i].Referentie = stand.Cast[i].Referentie;
+        }
+
+        foreach (var item in nodig)
+        {
+            item.Opnieuw = false;
+            foreach (var scene in film.Scenes.Where(s => s.Plek == item.Naam || s.Spelers.Contains(item.Naam) || s.Voorwerpen.Contains(item.Naam)))
+            {
+                scene.Bestand = null;
+                scene.Status = "wachtend";
+                scene.Sleutel = null;
+            }
+        }
+
+        _huidigJob = null;
+    }
+
+    /// <summary>Zet bij elke scène de referentiebeelden van zijn spelers, plek en voorwerp, zoals Film maken dat doet.</summary>
+    private static void ZetCastVerwijzingen(BeeldOpdracht film)
+    {
+        if (film.Cast.Count == 0)
+        {
+            return;
+        }
+
+        string? Pad(string soort, string? naam) =>
+            film.Cast.FirstOrDefault(c => c.Soort == soort && c.Naam == naam)?.Referentie is { } p && File.Exists(p) ? p : null;
+
+        foreach (var scene in film.Scenes)
+        {
+            scene.SpelerRefs = [.. scene.Spelers.Select(n => Pad("speler", n)).OfType<string>()];
+            scene.PlekRef = Pad("plek", scene.Plek);
+            scene.VoorwerpRef = scene.Voorwerpen.Select(n => Pad("voorwerp", n)).FirstOrDefault(p => p is not null);
+        }
     }
 
     // ---------------------------------------------------------------- beschrijving (Beeld naar tekst)

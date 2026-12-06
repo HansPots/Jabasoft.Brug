@@ -177,7 +177,7 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
                                                   + "'Deze scène opnieuw' bij stap 2 en nog eens Voorvertoning. Maak film maakt daarna precies deze scènes af. Alleen bij 'Eigen beeld per scène'.");
         _wachtrij = Bouw.Knop("Zet in wachtrij", async (_, _) => await ZetFilmInWachtrijAsync(), "AccentBrushLight");
         ToolTipService.SetToolTip(_wachtrij, "Zet de hele film klaar in de wachtrij (ImageFunn › Wachtrij), met de scènes en instellingen van nu. Hij begint zodra de videokaart vrij is; "
-                                             + "de film staat daarna bij Eerder gemaakte films. Cast-beelden (en met controle ook de sleutelbeelden) moeten er al zijn.");
+                                             + "de film staat daarna bij Eerder gemaakte films. De wachtrij maakt alles zelf: ontbrekende cast-beelden, sleutelbeelden, scènes en samenvoegen (zonder te wachten op controle van de sleutelbeelden).");
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
         _speelKlaar = Bouw.Knop("Speel wat klaar is", (_, _) => SpeelKlaar(), "AccentBrushLight");
         ToolTipService.SetToolTip(_speelKlaar, "Speelt de scènes die al klaar zijn achter elkaar af, ook terwijl de film nog gemaakt wordt.");
@@ -853,9 +853,10 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
     }
 
     /// <summary>
-    /// Zet de hele film klaar in de wachtrij, met dezelfde voorbereiding als Maak film (Engelse tekst afleiden, cast en
-    /// sleutelbeelden controleren) maar zonder cast-beelden te maken: die moeten er al zijn. De opdracht wordt nu vastgelegd;
-    /// de beeldservice maakt de film later zelf, en gemaakte scènes worden hergebruikt.
+    /// Zet de hele film klaar in de wachtrij, met dezelfde voorbereiding als Maak film (Engelse tekst afleiden, ook voor de
+    /// cast). Niets hoeft al gemaakt te zijn: de wachtrij maakt later eerst de ontbrekende cast-beelden en dan de film met
+    /// sleutelbeelden, scènes en samenvoegen; gemaakte scènes worden hergebruikt. 'Sleutelbeelden eerst laten controleren'
+    /// geldt hier niet: controleren kan niet terwijl de wachtrij loopt.
     /// </summary>
     private async Task ZetFilmInWachtrijAsync()
     {
@@ -874,22 +875,22 @@ public sealed partial class FilmScherm : UserControl, IVerversbaar, IOntvangtBee
                 return;
             }
 
-            if (_castGebruik.IsChecked == true && _cast.Count > 0 && _cast.Any(c => c.Referentie is not { } p || !File.Exists(p)))
+            // De wachtrij maakt alles zelf: eerst de cast-beelden die nog ontbreken, dan de film met zijn sleutelbeelden en
+            // scènes. Alleen de Engelse tekst voor de cast leiden we nu af, want dat gaat via het taalmodel.
+            var castAan = _castGebruik.IsChecked == true && _cast.Count > 0;
+            if (castAan && !await LeidCastAfAsync(_cast.Where(c => c.Opnieuw || c.Referentie is not { } p || !File.Exists(p))))
             {
-                _status.Text = "De beelden van de cast zijn nog niet allemaal gemaakt. Maak ze eerst (stap Cast); 'Maak film' doet dat ook, maar de wachtrij niet.";
-                return;
-            }
-
-            if (_controleer.IsChecked == true && NodigeSleutelbeelden().Count > 0)
-            {
-                _status.Text = "De sleutelbeelden zijn nog niet gemaakt. Maak en controleer ze eerst bij stap 4 (Beelden), of zet 'Sleutelbeelden eerst laten controleren' uit bij stap 1.";
-                ToonTab(3);
+                _status.Text = _castStatus.Text;
+                ToonTab(2);
                 return;
             }
 
             var opdracht = Opdracht("film");
+            opdracht.Cast = castAan
+                ? [.. _cast.Select(c => new CastItem { Naam = c.Naam, Soort = c.Soort, Beschrijving = c.Beschrijving, Beeld = c.Beeld, Referentie = c.Referentie, Opnieuw = c.Opnieuw })]
+                : [];
             Beeldwachtrij.VoegFilmToe(opdracht, opdracht.Prompt.Length > 0 ? opdracht.Prompt : _scenes[0].Gebeurt);
-            _status.Text = $"Film in de wachtrij gezet ({_scenes.Count} scènes). Volg hem bij ImageFunn › Wachtrij; hij staat daarna bij Eerder gemaakte films.";
+            _status.Text = $"Film in de wachtrij gezet ({_scenes.Count} scènes). De wachtrij maakt alles zelf: cast, sleutelbeelden, scènes en samenvoegen. Volg hem bij ImageFunn › Wachtrij; hij staat daarna bij Eerder gemaakte films.";
         }
         catch (Exception fout)
         {

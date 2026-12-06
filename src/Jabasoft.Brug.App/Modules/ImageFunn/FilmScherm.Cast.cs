@@ -424,19 +424,11 @@ public sealed partial class FilmScherm
     }
 
     /// <summary>
-    /// Maakt de referentiebeelden die nog ontbreken of opnieuw moeten. Scènes die een speler, plek of voorwerp met een
-    /// nieuw beeld gebruiken krijgen daarna een nieuw sleutelbeeld, want dat hoort bij het oude voorbeeld.
+    /// De beeldmodellen lezen alleen Engels: een omschrijving zonder Engelse beeldtekst eerst laten omzetten. False (met
+    /// een melding) als dat niet lukt of een omschrijving ontbreekt.
     /// </summary>
-    private async Task<bool> RunCastAsync(Stopwatch klok)
+    private async Task<bool> LeidCastAfAsync(IEnumerable<CastItem> nodig)
     {
-        var nodig = _cast.Where(c => c.Opnieuw || c.Referentie is not { } p || !File.Exists(p)).ToList();
-        if (nodig.Count == 0)
-        {
-            _castStatus.Text = "Alle referentiebeelden zijn al gemaakt.";
-            return true;
-        }
-
-        // De beeldmodellen lezen alleen Engels: een omschrijving zonder Engelse beeldtekst eerst laten omzetten.
         foreach (var item in nodig.Where(c => string.IsNullOrWhiteSpace(c.Beeld)))
         {
             if (string.IsNullOrWhiteSpace(item.Beschrijving))
@@ -454,6 +446,27 @@ public sealed partial class FilmScherm
             }
 
             item.Beeld = beeld;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Maakt de referentiebeelden die nog ontbreken of opnieuw moeten. Scènes die een speler, plek of voorwerp met een
+    /// nieuw beeld gebruiken krijgen daarna een nieuw sleutelbeeld, want dat hoort bij het oude voorbeeld.
+    /// </summary>
+    private async Task<bool> RunCastAsync(Stopwatch klok)
+    {
+        var nodig = _cast.Where(c => c.Opnieuw || c.Referentie is not { } p || !File.Exists(p)).ToList();
+        if (nodig.Count == 0)
+        {
+            _castStatus.Text = "Alle referentiebeelden zijn al gemaakt.";
+            return true;
+        }
+
+        if (!await LeidCastAfAsync(nodig))
+        {
+            return false;
         }
 
         var opdracht = Opdracht("cast");

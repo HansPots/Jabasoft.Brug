@@ -1,6 +1,8 @@
+using Jabasoft.Brug.App.Layout;
 using Jabasoft.Brug.App.Paginas;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Media.Core;
 using Windows.Storage;
 
@@ -11,17 +13,27 @@ public sealed partial class ContentScherm
 {
     private readonly TextBlock _niets = Bouw.Melding("Klik op een beeld of video om het te bekijken. Met Ctrl of Shift kies je er meer, om ze samen in te delen of te verwijderen.");
     private readonly Image _voorbeeld = new() { Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
-    private readonly Grid _beeldvlak = new() { Height = 460, Visibility = Visibility.Collapsed };
-    private readonly MediaPlayerElement _speler = new() { AreTransportControlsEnabled = true, AutoPlay = true, MaxHeight = 460 };
-    private readonly TextBlock _info = Bouw.Melding("");
+    private readonly Grid _beeldvlak = new() { Visibility = Visibility.Collapsed };
+    private readonly MediaPlayerElement _speler = new() { AreTransportControlsEnabled = true, AutoPlay = true };
+    private readonly Grid _infotabel = new() { ColumnSpacing = 14, RowSpacing = 6 };
+    private readonly TextBlock _promptTekst = new() { Style = Bouw.Stijl("WaardeStijl"), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
     private readonly ComboBox _groepkeuze = new() { Header = "Groep", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel _labellijst = new() { Spacing = 6 };
     private readonly AutoSuggestBox _nieuwLabel = new() { Header = "Label toevoegen", PlaceholderText = "typ een label en druk op Enter" };
     private readonly TextBlock _keuzeMelding = Bouw.Melding("");
-    private StackPanel _keuzedeel = null!;
-    private StackPanel _eendeel = null!;
+    private readonly SelectorBarItem _tabBeeld = new() { Text = "Beeld", IsSelected = true };
+    private readonly SelectorBarItem _tabInfo = new() { Text = "Info" };
+    private readonly SelectorBarItem _tabIndeling = new() { Text = "Indelen" };
+    private SelectorBar _tabs = null!;
+    private SelectorBarItem? _enkeleTab;
+    private bool _meerGekozen;
+    private Grid _weergaven = null!;
+    private FrameworkElement _beeldweergave = null!;
+    private FrameworkElement _infoweergave = null!;
+    private FrameworkElement _indelingweergave = null!;
     private StackPanel _meerdeel = null!;
     private Button _verwijderMeer = null!;
+    private Button _naarVideoMeer = null!;
     private Button _naarVideo = null!;
     private Button _naarTekst = null!;
     private Button _naarFilm = null!;
@@ -29,13 +41,18 @@ public sealed partial class ContentScherm
     /// <summary>De sleutel van wat nu in het voorbeeld staat; zo herstart een video niet bij het wijzigen van een label.</summary>
     private string? _inVoorbeeld;
 
-    private StackPanel MaakKeuzepaneel()
+    /// <summary>
+    /// Wat gekozen is, in drie tabbladen die elk zonder scrollen passen: Beeld (voorbeeld met zoom en de acties), Info
+    /// (alles wat bekend is als tabel, met de prompt) en Indelen (groep en labels). Bij meer dan één gekozen item
+    /// blijft alleen Indelen over, met samen verwijderen.
+    /// </summary>
+    private Grid MaakKeuzepaneel()
     {
-        _info.IsTextSelectionEnabled = true;
-
         // Een beeld is in te zoomen (Ctrl+scrollwiel, slepen, dubbelklik = passend); het vlak staat alleen bij een beeld.
         _beeldvlak.Children.Add(new Zoomvlak(_voorbeeld, _voorbeeld));
         _voorbeeld.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => _beeldvlak.Visibility = _voorbeeld.Visibility);
+        _infotabel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 84 });
+        _infotabel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _groepkeuze.SelectionChanged += async (_, _) =>
         {
             if (!_vullen && _groepkeuze.SelectedItem is ComboBoxItem { Tag: int id })
@@ -58,43 +75,139 @@ public sealed partial class ContentScherm
         _naarTekst = Bouw.Knop("Beschrijf", (_, _) => Stuur("imagefunn.beeldnaartekst"), "AccentBrushLight");
         _naarFilm = Bouw.Knop("Gebruik in film", (_, _) => Stuur("imagefunn.film"), "AccentBrushLight");
 
-        _eendeel = new StackPanel
+        // ---- Beeld: het voorbeeld vult de hoogte, de acties staan eronder.
+        var acties = new StackPanel
         {
-            Spacing = 12,
+            Spacing = 8,
             Children =
             {
-                new Grid { Children = { _beeldvlak, _speler } },
-                _info,
                 Onderdelen.Knoppen(_naarVideo, _naarTekst, _naarFilm),
                 Onderdelen.Knoppen(
                     Bouw.Knop("Toon in map", (_, _) => Onderdelen.ToonInMap(_raster.Keuze.FirstOrDefault()?.Bestand)),
                     Bouw.Knop("Verwijderen", async (_, _) => await VerwijderAsync(), "TextMutedBrush")),
-                Bouw.Scheiding(),
             },
         };
-        // Bij meer dan één gekozen item: samen verwijderen (bij één staat de knop bij het voorbeeld).
+        _beeldweergave = Blokkenraster.Vul((new Grid { MinHeight = 220, Children = { _beeldvlak, _speler } }, true), (acties, false));
+
+        // ---- Info: alles wat bekend is, daaronder de prompt.
+        var kopieer = Bouw.Knop("Kopieer prompt", (_, _) =>
+        {
+            var pakket = new DataPackage();
+            pakket.SetText(_promptTekst.Text);
+            Clipboard.SetContent(pakket);
+        }, "AccentBrushLight");
+        _infoweergave = Blokkenraster.Rol(new StackPanel
+        {
+            Spacing = 14,
+            Children = { _infotabel, Bouw.Scheiding(), Bouw.Tekst("PROMPT", "LabelStijl"), _promptTekst, kopieer },
+        });
+
+        // ---- Indelen: groep en labels; bij meer dan één gekozen item ook samen verwijderen.
         _verwijderMeer = Bouw.Knop("Verwijderen", async (_, _) => await VerwijderAsync(), "TextMutedBrush");
-        _meerdeel = new StackPanel { Spacing = 12, Children = { _verwijderMeer, Bouw.Scheiding() } };
+        _naarVideoMeer = Bouw.Knop("Laat bewegen", (_, _) =>
+        {
+            var paden = _raster.Keuze.Where(i => !i.IsVideo && !i.Verborgen).Select(i => i.Bestand).ToList();
+            if (paden.Count > 0)
+            {
+                Doorgeven.NaarMeer("imagefunn.beeldnaarvideo", paden);
+            }
+        }, "AccentBrushLight");
+        ToolTipService.SetToolTip(_naarVideoMeer, "Stuurt de gekozen beelden naar Beeld naar video: elk wordt een eigen video, met dezelfde tekst en instellingen. Video's en uitgezette items gaan niet mee.");
+        _meerdeel = new StackPanel { Spacing = 12, Children = { _naarVideoMeer, _verwijderMeer, Bouw.Scheiding() } };
+        _indelingweergave = Blokkenraster.Rol(new StackPanel
+        {
+            Spacing = 12,
+            Children = { _meerdeel, _groepkeuze, Bouw.Tekst("LABELS", "LabelStijl"), _labellijst, _nieuwLabel, erbij },
+        });
 
-        _keuzedeel = new StackPanel { Spacing = 12, Children = { _eendeel, _meerdeel, _groepkeuze, _labellijst, _nieuwLabel, erbij } };
+        _weergaven = new Grid { Children = { _beeldweergave, _infoweergave, _indelingweergave } };
+        _tabs = new SelectorBar { Items = { _tabBeeld, _tabInfo, _tabIndeling } };
+        _tabs.SelectionChanged += (_, _) =>
+        {
+            if (!_meerGekozen && _tabs.SelectedItem is SelectorBarItem gekozen)
+            {
+                _enkeleTab = gekozen;
+            }
 
-        return new StackPanel { Spacing = 12, Children = { _niets, _keuzedeel, _keuzeMelding } };
+            ToonTab();
+        };
+        ToonTab();
+
+        return Blokkenraster.Vul((_niets, false), (_tabs, false), (_weergaven, true), (_keuzeMelding, false));
+    }
+
+    private void ToonTab()
+    {
+        var gekozen = _tabs.SelectedItem;
+        _beeldweergave.Visibility = gekozen == _tabBeeld ? Visibility.Visible : Visibility.Collapsed;
+        _infoweergave.Visibility = gekozen == _tabInfo ? Visibility.Visible : Visibility.Collapsed;
+        _indelingweergave.Visibility = gekozen == _tabIndeling ? Visibility.Visible : Visibility.Collapsed;
+        if (gekozen != _tabBeeld)
+        {
+            // Een video speelt anders door achter een ander tabblad.
+            _speler.MediaPlayer?.Pause();
+        }
+    }
+
+    private void VulInfo(Inhoudsitem item)
+    {
+        _infotabel.Children.Clear();
+        _infotabel.RowDefinitions.Clear();
+        var regels = new List<(string Naam, string Waarde)>
+        {
+            ("Soort", item.Soortnaam),
+            ("Gemaakt", $"{item.Gemaakt.LocalDateTime:dd-MM-yyyy HH:mm}"),
+        };
+        foreach (var eigenschap in item.Eigenschappen)
+        {
+            var scheiding = eigenschap.IndexOf(": ", StringComparison.Ordinal);
+            regels.Add(scheiding > 0 ? (eigenschap[..scheiding], eigenschap[(scheiding + 2)..]) : ("", eigenschap));
+        }
+
+        regels.Add(("Bestand", item.Sleutel));
+        foreach (var (naam, waarde) in regels)
+        {
+            _infotabel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var rij = _infotabel.RowDefinitions.Count - 1;
+            var links = Bouw.Tekst(naam.ToUpper(Bouw.Nl), "LabelStijl");
+            links.VerticalAlignment = VerticalAlignment.Top;
+            var rechts = Bouw.Tekst(waarde, "WaardeStijl", true);
+            rechts.IsTextSelectionEnabled = true;
+            Grid.SetRow(links, rij);
+            Grid.SetRow(rechts, rij);
+            Grid.SetColumn(rechts, 1);
+            _infotabel.Children.Add(links);
+            _infotabel.Children.Add(rechts);
+        }
+
+        _promptTekst.Text = item.Prompt.Length > 0 ? item.Prompt : "(geen prompt bekend)";
     }
 
     private void ToonKeuze()
     {
         // Wordt tijdens het opbouwen van de pagina al aangeroepen.
-        if (_keuzedeel is null)
+        if (_tabs is null)
         {
             return;
         }
 
         var keuze = _raster.Keuze;
+        _meerGekozen = keuze.Count > 1;
         _niets.Visibility = keuze.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _keuzedeel.Visibility = keuze.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _eendeel.Visibility = keuze.Count == 1 ? Visibility.Visible : Visibility.Collapsed;
-        _meerdeel.Visibility = keuze.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        _tabs.Visibility = _weergaven.Visibility = keuze.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _tabBeeld.Visibility = _tabInfo.Visibility = _meerGekozen ? Visibility.Collapsed : Visibility.Visible;
+        _meerdeel.Visibility = _meerGekozen ? Visibility.Visible : Visibility.Collapsed;
         _verwijderMeer.Content = new TextBlock { Text = $"VERWIJDER {keuze.Count} ITEMS", CharacterSpacing = 100 };
+        var bewegen = keuze.Count(i => !i.IsVideo && !i.Verborgen);
+        _naarVideoMeer.Content = new TextBlock { Text = $"LAAT {bewegen} BEELDEN BEWEGEN", CharacterSpacing = 100 };
+        _naarVideoMeer.IsEnabled = bewegen > 0;
+
+        // Meer dan één: alleen Indelen; weer één: het tabblad van daarvoor.
+        var doel = _meerGekozen ? _tabIndeling : _enkeleTab ?? _tabBeeld;
+        if (keuze.Count > 0 && _tabs.SelectedItem != doel)
+        {
+            _tabs.SelectedItem = doel;
+        }
 
         var een = keuze.Count == 1 ? keuze[0] : null;
         if (een?.Sleutel != _inVoorbeeld)
@@ -105,15 +218,7 @@ public sealed partial class ContentScherm
 
         if (een is not null)
         {
-            var regels = new List<string> { $"{een.Soortnaam} · {een.Gemaakt.LocalDateTime:dd-MM-yyyy HH:mm}" };
-            regels.AddRange(een.Eigenschappen);
-            regels.Add($"Bestand: {een.Sleutel}");
-            if (een.Prompt.Length > 0)
-            {
-                regels.Add($"\nPrompt: {een.Prompt}");
-            }
-
-            _info.Text = string.Join("\n", regels);
+            VulInfo(een);
 
             // Wat uit staat, gaat niet naar een ander scherm; beschrijven en laten bewegen kan alleen met een beeld.
             var mag = !een.IsVideo && !een.Verborgen;

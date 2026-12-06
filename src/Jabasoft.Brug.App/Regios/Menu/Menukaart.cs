@@ -41,6 +41,8 @@ public static class Menukaart
                 "Een beeld laten bewegen.", Fase: 4),
             new("imagefunn.tekstnaarvideo", "Tekst naar video", "",
                 "Een video maken uit een omschrijving.", Fase: 4),
+            new("imagefunn.vertalen", "Vertalen", "",
+                "Nederlandse tekst of ondertitels (srt) naar het Engels vertalen met het chatmodel; tijdcodes blijven staan.", Fase: 4),
             new("imagefunn.film", "Film maken", "",
                 "Een verhaal in scènes, met cast, sleutelbeelden en de film.", Fase: 4),
             new("imagefunn.wachtrij", "Wachtrij", "",

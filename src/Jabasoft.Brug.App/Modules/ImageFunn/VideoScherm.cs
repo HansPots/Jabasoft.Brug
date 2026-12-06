@@ -22,7 +22,7 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 ///
 /// Links de opdracht, rechts de video, onderaan wat eerder gemaakt is.
 /// </summary>
-public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
+public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld, IOntvangtBeelden
 {
     private static readonly TimeSpan Peilen = TimeSpan.FromSeconds(1.5);
 
@@ -68,6 +68,13 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     private readonly TextBlock _bronTekst;
     private string? _bronPad;
     private (int Breedte, int Hoogte)? _bronMaat;
+
+    /// <summary>Alle gekozen beelden (meestal één); bij meer wordt elk een eigen video met dezelfde tekst en instellingen. <see cref="_bronPad"/> is het eerste.</summary>
+    private List<string> _bronPaden = [];
+
+    private readonly TextBlock _meerTekst = Bouw.Melding("");
+    private readonly StackPanel _miniaturen = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    private readonly StackPanel _meerBron = new() { Spacing = 6, Visibility = Visibility.Collapsed };
 
     private readonly TextBox _omschrijving;
     private readonly ComboBox _videomodel;
@@ -129,8 +136,16 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
                 CornerRadius = new CornerRadius(10, 10, 10, 10),
                 Padding = new Thickness(10),
                 Background = Bouw.Kleur("BackgroundBrush"),
-                Child = vlak,
+                Child = new StackPanel { Spacing = 8, Children = { vlak, _meerBron } },
             };
+            _meerBron.Children.Add(_meerTekst);
+            _meerBron.Children.Add(new ScrollViewer
+            {
+                Content = _miniaturen,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollMode = ScrollMode.Enabled,
+                VerticalScrollMode = ScrollMode.Disabled,
+            });
             Onderdelen.MaakSleepvlak(kader, OntvangAsync);
             opdracht.Children.Add(kader);
         }
@@ -170,8 +185,8 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         ToolTipService.SetToolTip(_verbeterKnop, "Het chatmodel maakt van je omschrijving een Engelse prompt en zet die terug in het tekstvak.");
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
         _stop.IsEnabled = false;
-        _wachtrij = Bouw.Knop("Zet in wachtrij", (_, _) => ZetInWachtrij(), "AccentBrushLight");
-        ToolTipService.SetToolTip(_wachtrij, "Zet de video klaar in de wachtrij (ImageFunn › Wachtrij): voorvertoning en afmaken achter elkaar, zodra de videokaart vrij is. Je kunt dan meteen een volgende klaarzetten.");
+        _wachtrij = Bouw.Knop("Zet in wachtrij", async (_, _) => await ZetInWachtrijAsync(), "AccentBrushLight");
+        ToolTipService.SetToolTip(_wachtrij, "Zet de video klaar in de wachtrij (ImageFunn › Wachtrij): voorvertoning en afmaken achter elkaar, zodra de videokaart vrij is. Je kunt dan meteen een volgende klaarzetten. Zijn er meerdere beelden gekozen, dan wordt elk een eigen video met dezelfde tekst en instellingen.");
 
         ToolTipService.SetToolTip(_kwaliteit, "Snel: 4 stappen (Lightning). Goed: de eerste helft zonder Lightning en met guidance - levendiger beweging, ongeveer twee keer zo lang.");
         ToolTipService.SetToolTip(_vloeiend, "RIFE rekent tussen elk paar beelden een extra beeld uit, zodat de 16 beelden per seconde van A14B er 32 worden. Kost een paar seconden extra, alleen bij afmaken.");
@@ -238,25 +253,63 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     }
 
     /// <summary>Een beeld om te laten bewegen, gekozen, gesleept of doorgegeven door een ander scherm.</summary>
-    public async Task OntvangAsync(string pad)
+    public Task OntvangAsync(string pad) => ZetBronnenAsync([pad]);
+
+    /// <summary>Meerdere beelden om te laten bewegen: elk een eigen video, met dezelfde tekst en instellingen.</summary>
+    public Task OntvangMeerAsync(IReadOnlyList<string> paden) => ZetBronnenAsync(paden);
+
+    private async Task ZetBronnenAsync(IReadOnlyList<string> paden)
     {
         if (!_vanBeeld)
         {
             return;
         }
 
-        var beeld = await Onderdelen.LaadBeeldAsync(pad);
+        var lijst = paden.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (lijst.Count == 0)
+        {
+            _status.Text = "Dat beeld kon niet geopend worden (png, jpg, bmp of webp).";
+            return;
+        }
+
+        var beeld = await Onderdelen.LaadBeeldAsync(lijst[0]);
         if (beeld is null)
         {
             _status.Text = "Dat beeld kon niet geopend worden (png, jpg, bmp of webp).";
             return;
         }
 
-        _bronPad = pad;
+        _bronPaden = lijst;
+        _bronPad = lijst[0];
         _bronMaat = (beeld.PixelWidth, beeld.PixelHeight);
         _bron.Source = beeld;
         _bronTekst.Visibility = Visibility.Collapsed;
-        _status.Text = $"{Path.GetFileName(pad)} - {beeld.PixelWidth} × {beeld.PixelHeight}";
+        _miniaturen.Children.Clear();
+        _meerBron.Visibility = lijst.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (lijst.Count > 1)
+        {
+            _meerTekst.Text = $"{lijst.Count} beelden gekozen: elk wordt een eigen video, met dezelfde tekst en instellingen. Het eerste staat hierboven; gebruik Zet in wachtrij.";
+            _status.Text = $"{lijst.Count} beelden gekozen. Beschrijf wat er beweegt en zet ze in de wachtrij.";
+            foreach (var pad in lijst)
+            {
+                var klein = new Image { Height = 64, Stretch = Stretch.Uniform };
+                ToolTipService.SetToolTip(klein, Path.GetFileName(pad));
+                _miniaturen.Children.Add(klein);
+                _ = VulMiniatuurAsync(klein, pad);
+            }
+        }
+        else
+        {
+            _status.Text = $"{Path.GetFileName(lijst[0])} - {beeld.PixelWidth} × {beeld.PixelHeight}";
+        }
+    }
+
+    private static async Task VulMiniatuurAsync(Image beeld, string pad)
+    {
+        if (await Onderdelen.LaadBeeldAsync(pad, 160) is { } klein)
+        {
+            beeld.Source = klein;
+        }
     }
 
     public async Task VerversAsync()
@@ -271,12 +324,22 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
                 MaakSpelerLeeg();
             }
 
-            if (verborgen.IsVerborgen(_bronPad))
+            var zichtbaar = _bronPaden.Where(p => !verborgen.IsVerborgen(p)).ToList();
+            if (zichtbaar.Count != _bronPaden.Count)
             {
-                _bronPad = null;
-                _bronMaat = null;
-                _bron.Source = null;
-                _bronTekst.Visibility = Visibility.Visible;
+                if (zichtbaar.Count == 0)
+                {
+                    _bronPaden = [];
+                    _bronPad = null;
+                    _bronMaat = null;
+                    _bron.Source = null;
+                    _bronTekst.Visibility = Visibility.Visible;
+                    _meerBron.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    await ZetBronnenAsync(zichtbaar);
+                }
             }
 
             var lijst = (await Beeldservice.LijstAsync("video"))
@@ -314,7 +377,9 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
     // ---------------------------------------------------------------- maken
 
     /// <summary>De maat voor A14B: bij een bronbeeld in zijn verhouding met het gekozen aantal pixels, in veelvouden van 16.</summary>
-    private (int Breedte, int Hoogte) Maat()
+    private (int Breedte, int Hoogte) Maat() => Maat(_bronMaat);
+
+    private (int Breedte, int Hoogte) Maat((int Breedte, int Hoogte)? bronMaat)
     {
         var keuze = Onderdelen.Gekozen(_formaat);
         if (!_vanBeeld)
@@ -323,16 +388,19 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             return (int.Parse(delen[0], Bouw.Nl), int.Parse(delen[1], Bouw.Nl));
         }
 
-        var (bw, bh) = _bronMaat ?? (832, 480);
+        var (bw, bh) = bronMaat ?? (832, 480);
         var schaal = Math.Sqrt(double.Parse(keuze, Bouw.Nl) / (bw * bh));
         return (Math.Max(256, (int)Math.Round(bw * schaal / 16) * 16), Math.Max(256, (int)Math.Round(bh * schaal / 16) * 16));
     }
 
-    /// <summary>Zet de video klaar in de wachtrij: voorvertoning en afmaken achter elkaar, met een eigen seed.</summary>
-    private void ZetInWachtrij()
+    /// <summary>
+    /// Zet de video klaar in de wachtrij: voorvertoning en afmaken achter elkaar, met een eigen seed. Zijn er meerdere
+    /// beelden gekozen, dan wordt elk een eigen video met dezelfde tekst en instellingen (de maat volgt per beeld zijn verhouding).
+    /// </summary>
+    private async Task ZetInWachtrijAsync()
     {
         var tekst = _omschrijving.Text.Trim();
-        if (_vanBeeld && _bronPad is null)
+        if (_vanBeeld && _bronPaden.Count == 0)
         {
             _status.Text = "Kies eerst een beeld om te laten bewegen.";
             return;
@@ -344,11 +412,37 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
             return;
         }
 
-        var (breedte, hoogte) = Maat();
-        Beeldwachtrij.VoegVideoToe(tekst, _vanBeeld ? _bronPad : null, breedte, hoogte, int.Parse(Onderdelen.Gekozen(_duur), Bouw.Nl),
-            Random.Shared.Next(0, int.MaxValue), Onderdelen.Gekozen(_kwaliteit), _negatief.Text.Trim(), _vloeiend.IsChecked == true ? 2 : 1,
-            Onderdelen.Gekozen(_videomodel));
-        _status.Text = "In de wachtrij gezet. Volg hem bij ImageFunn › Wachtrij; het resultaat komt hieronder bij Eerder gemaakt.";
+        var seconden = int.Parse(Onderdelen.Gekozen(_duur), Bouw.Nl);
+        var kwaliteit = Onderdelen.Gekozen(_kwaliteit);
+        var negatief = _negatief.Text.Trim();
+        var tussenbeelden = _vloeiend.IsChecked == true ? 2 : 1;
+        var model = Onderdelen.Gekozen(_videomodel);
+
+        if (!_vanBeeld)
+        {
+            var (breedte, hoogte) = Maat();
+            Beeldwachtrij.VoegVideoToe(tekst, null, breedte, hoogte, seconden, Random.Shared.Next(0, int.MaxValue), kwaliteit, negatief, tussenbeelden, model);
+            _status.Text = "In de wachtrij gezet. Volg hem bij ImageFunn › Wachtrij; het resultaat komt hieronder bij Eerder gemaakt.";
+            return;
+        }
+
+        var gezet = 0;
+        foreach (var pad in _bronPaden.ToList())
+        {
+            (int Breedte, int Hoogte)? bronMaat = pad == _bronPad ? _bronMaat : null;
+            if (bronMaat is null && await Onderdelen.LaadBeeldAsync(pad) is { } beeld)
+            {
+                bronMaat = (beeld.PixelWidth, beeld.PixelHeight);
+            }
+
+            var (breedte, hoogte) = Maat(bronMaat);
+            Beeldwachtrij.VoegVideoToe(tekst, pad, breedte, hoogte, seconden, Random.Shared.Next(0, int.MaxValue), kwaliteit, negatief, tussenbeelden, model);
+            gezet++;
+        }
+
+        _status.Text = gezet == 1
+            ? "In de wachtrij gezet. Volg hem bij ImageFunn › Wachtrij; het resultaat komt hieronder bij Eerder gemaakt."
+            : $"{gezet} video's in de wachtrij gezet, elk met een eigen seed. Volg ze bij ImageFunn › Wachtrij; de resultaten komen hieronder bij Eerder gemaakt.";
     }
 
     /// <summary>Fase 1 (en bij <paramref name="meteenAf"/> meteen fase 2): een nieuwe voorvertoning met een nieuwe seed.</summary>
@@ -358,6 +452,12 @@ public sealed class VideoScherm : UserControl, IVerversbaar, IOntvangtBeeld
         if (_vanBeeld && _bronPad is null)
         {
             _status.Text = "Kies eerst een beeld om te laten bewegen.";
+            return;
+        }
+
+        if (_bronPaden.Count > 1)
+        {
+            _status.Text = "Er zijn meerdere beelden gekozen: die gaan samen via Zet in wachtrij (elk een eigen video). Kies één beeld om hier een voorvertoning te maken.";
             return;
         }
 

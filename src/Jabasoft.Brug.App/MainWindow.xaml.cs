@@ -37,6 +37,14 @@ public sealed partial class MainWindow : Window
                 await ontvanger.OntvangAsync(vraag.Pad);
             }
         };
+        Modules.ImageFunn.Doorgeven.MeerGevraagd += async (_, vraag) =>
+        {
+            Menu.Kies(vraag.Scherm);
+            if (_schermen.TryGetValue(vraag.Scherm, out var scherm) && scherm is Modules.ImageFunn.IOntvangtBeelden ontvanger)
+            {
+                await ontvanger.OntvangMeerAsync(vraag.Paden);
+            }
+        };
         // De Assistent maakte een codevoorstel: open AI Studio › Codevoorstel en geef het mee.
         Modules.AiStudio.Voorstelpost.Klaar += (_, pakket) =>
         {
@@ -98,6 +106,7 @@ public sealed partial class MainWindow : Window
         "imagefunn.beeldnaarvideo" => new Modules.ImageFunn.VideoScherm(vanBeeld: true),
         "imagefunn.tekstnaarvideo" => new Modules.ImageFunn.VideoScherm(vanBeeld: false),
         "imagefunn.beeldnaartekst" => new Modules.ImageFunn.BeeldNaarTekst(),
+        "imagefunn.vertalen" => new Modules.ImageFunn.VertaalScherm(),
         "imagefunn.film" => new Modules.ImageFunn.FilmScherm(),
         "imagefunn.wachtrij" => new Modules.ImageFunn.WachtrijScherm(),
         "imagefunn.content" =>new Modules.ImageFunn.ContentScherm(),
