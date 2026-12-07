@@ -9,14 +9,14 @@ using Windows.Storage.Pickers;
 namespace Jabasoft.Brug.App.Modules.ImageFunn;
 
 /// <summary>
-/// ImageFunn &gt; Vertalen: Nederlandse tekst of een ondertitelbestand (.srt) naar het Engels.
+/// ImageFunn &gt; Prompt, onderdeel Vertalen: Nederlandse tekst of een ondertitelbestand (.srt) naar het Engels.
 /// Voor het eerst alleen Nederlands naar Engels, met het chatmodel dat in Instellingen staat.
 ///
 /// Bij een .srt blijven nummers en tijdcodes buiten het model: de regels gaan in blokken naar het model,
 /// met de laatste vertaalde regels als context, en de vertaling komt onder dezelfde tijdcodes terug
 /// (zie <see cref="Vertaler"/> en <see cref="Ondertitels"/>). Gewone tekst gaat per alinea's.
 /// </summary>
-public sealed class VertaalScherm : UserControl, IOntvangtTekst
+public sealed class VertaalScherm : UserControl
 {
     private const string WoordenlijstSleutel = "ImageFunn.Vertalen.Woordenlijst";
     private const string VerdeelSleutel = "ImageFunn.Vertalen.Verdeel";
@@ -38,6 +38,7 @@ public sealed class VertaalScherm : UserControl, IOntvangtTekst
         PlaceholderText = "Een per regel, bijvoorbeeld:\nJan de Vries = John de Vries\nhet Binnenhof = the Binnenhof",
     };
 
+    private readonly ComboBox _model = Modelkeuze.Maak("ImageFunn.Vertalen.Model");
     private readonly CheckBox _verdeel = new() { Content = "Lange regels verdelen over twee regels (42 tekens)" };
     private readonly Button _open;
     private readonly Button _vertaal;
@@ -83,6 +84,7 @@ public sealed class VertaalScherm : UserControl, IOntvangtTekst
             {
                 _bron,
                 _woordenlijst,
+                _model,
                 _verdeel,
                 Onderdelen.Knoppen(_open, _vertaal, _stop),
                 _voortgang,
@@ -104,7 +106,7 @@ public sealed class VertaalScherm : UserControl, IOntvangtTekst
         Unloaded += (_, _) => _loopt?.Cancel();
     }
 
-    /// <summary>Een ander scherm stuurt tekst door (bijvoorbeeld de uitgelezen tekst van Beeld naar tekst).</summary>
+    /// <summary>Tekst van een ander scherm (bijvoorbeeld de uitgelezen tekst van Beeld naar tekst) in het bronvak zetten.</summary>
     public void Ontvang(string tekst)
     {
         _bron.Text = tekst;
@@ -169,10 +171,11 @@ public sealed class VertaalScherm : UserControl, IOntvangtTekst
         _isOndertitel = regels.Count > 0;
         var woordenlijst = _woordenlijst.Text;
         var verdeel = _verdeel.IsChecked == true;
+        var taalmodel = Modelkeuze.Gekozen(_model);
 
         _loopt = new CancellationTokenSource();
         var stop = _loopt.Token;
-        _vertaal.IsEnabled = _open.IsEnabled = false;
+        _vertaal.IsEnabled = _open.IsEnabled = _model.IsEnabled = false;
         _stop.IsEnabled = true;
         _resultaat.Text = "";
         _voortgang.Value = 0;
@@ -194,7 +197,7 @@ public sealed class VertaalScherm : UserControl, IOntvangtTekst
             App.AppLog.Schrijf("imagefunn", _isOndertitel ? $"Vertalen: {regels.Count} ondertitelregels" : $"Vertalen: {invoer.Length} tekens");
             if (_isOndertitel)
             {
-                var (uitkomst, fout) = await Vertaler.VertaalOndertitelsAsync(regels, woordenlijst, verdeel, Meld, stop);
+                var (uitkomst, fout) = await Vertaler.VertaalOndertitelsAsync(regels, woordenlijst, verdeel, Meld, stop, taalmodel);
                 if (uitkomst is null)
                 {
                     _status.Text = $"Mislukt: {fout}";
@@ -208,7 +211,7 @@ public sealed class VertaalScherm : UserControl, IOntvangtTekst
             }
             else
             {
-                var (tekst, fout, model) = await Vertaler.VertaalTekstAsync(invoer, woordenlijst, Meld, stop);
+                var (tekst, fout, model) = await Vertaler.VertaalTekstAsync(invoer, woordenlijst, Meld, stop, taalmodel);
                 if (tekst is null)
                 {
                     _status.Text = $"Mislukt: {fout}";
@@ -230,7 +233,7 @@ public sealed class VertaalScherm : UserControl, IOntvangtTekst
         finally
         {
             _voortgang.Visibility = Visibility.Collapsed;
-            _vertaal.IsEnabled = _open.IsEnabled = true;
+            _vertaal.IsEnabled = _open.IsEnabled = _model.IsEnabled = true;
             _stop.IsEnabled = false;
             _loopt?.Dispose();
             _loopt = null;

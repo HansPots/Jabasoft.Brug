@@ -60,6 +60,10 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
     private readonly TextBox _negatief;
     private readonly Button _maak;
     private readonly Button _verbeterKnop;
+    private readonly Promptvolger _promptvolger;
+
+    /// <summary>De omschrijving die in de wachtrij staat: alleen als hij zo gebleven is, komt de prompt ervoor in de plaats.</summary>
+    private string _promptBron = "";
     private readonly Button _stop;
     private readonly ProgressBar _voortgang = Onderdelen.Voortgang();
     private readonly TextBlock _status = Bouw.Melding("Klaar voor een opdracht.");
@@ -130,8 +134,9 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         // in de omschrijving.
         _maak = Bouw.Knop("Zet in wachtrij", (_, _) => ZetInWachtrij());
         ToolTipService.SetToolTip(_maak, "Zet de omschrijving met de stijltekst erachter, en de negatieve prompt, in de wachtrij: een beeld voor elk aangevinkt beeldmodel. De wachtrij begint vanzelf.");
-        _verbeterKnop = Bouw.Knop("Verbeter / vertaal", async (_, _) => await VerbeterAsync(), "AccentBrushLight");
-        ToolTipService.SetToolTip(_verbeterKnop, "Het chatmodel maakt van je omschrijving een Engelse beeldprompt en zet die in Omschrijving.");
+        _verbeterKnop = Bouw.Knop("Verbeter / vertaal", (_, _) => Verbeter(), "AccentBrushLight");
+        ToolTipService.SetToolTip(_verbeterKnop, "Het chatmodel maakt van je omschrijving een Engelse beeldprompt en zet die in Omschrijving. Gaat via de wachtrij.");
+        _promptvolger = new Promptvolger(this, PromptStand);
         ToolTipService.SetToolTip(_stijl, "Een andere stijl vult het vak Stijltekst met zijn tekst, en Negatief met zijn negatieve tekst "
                                           + "(tenzij je Negatief zelf hebt aangepast). Je omschrijving blijft zoals je hem typte.");
         _stop = Bouw.Knop("Stop", async (_, _) => await StopAsync(), "TextMutedBrush");
@@ -377,8 +382,8 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
         }
     }
 
-    /// <summary>Laat het chatmodel de omschrijving vertalen en verbeteren, en zet het resultaat terug in Omschrijving.</summary>
-    private async Task VerbeterAsync()
+    /// <summary>Zet de omschrijving in de wachtrij om het chatmodel haar te laten vertalen en verbeteren.</summary>
+    private void Verbeter()
     {
         var tekst = _omschrijving.Text.Trim();
         if (tekst.Length == 0)
@@ -387,25 +392,36 @@ public sealed partial class TekstNaarBeeld : UserControl, IVerversbaar, IOntvang
             return;
         }
 
-        ZetBezig(true);
-        try
+        _promptBron = tekst;
+        _promptvolger.Vraag(tekst, Promptsoort.Beeld, EersteModel());
+    }
+
+    /// <summary>De stand van de prompt in de wachtrij; is hij klaar, dan komt hij in Omschrijving.</summary>
+    private void PromptStand(WachtrijTaak? taak)
+    {
+        var wacht = taak?.Status is WachtrijTaak.Wachtend or WachtrijTaak.Bezig;
+        _verbeterKnop.IsEnabled = !wacht;
+        if (taak is null)
         {
-            _status.Text = "Omschrijving vertalen en verbeteren…";
-            var (verbeterd, fout) = await Promptschrijver.VerbeterAsync(tekst, Promptsoort.Beeld, EersteModel());
-            if (verbeterd is not null)
-            {
-                // De stijl blijft in zijn eigen vak; die komt er bij Maak beeld achter.
-                _omschrijving.Text = verbeterd;
-                _status.Text = "Verbeterd - lees en pas aan, en druk dan op Maak beeld.";
-            }
-            else
-            {
-                _status.Text = $"Verbeteren mislukt ({fout}). Je eigen tekst staat er nog.";
-            }
+            _status.Text = "De prompt is uit de wachtrij gehaald. Je eigen tekst staat er nog.";
         }
-        finally
+        else if (wacht)
         {
-            ZetBezig(false);
+            _status.Text = Promptvolger.Wachttekst(taak);
+        }
+        else if (taak.Tekst is not { } verbeterd || taak.Status != WachtrijTaak.Klaar)
+        {
+            _status.Text = $"Verbeteren mislukt ({taak.Melding}). Je eigen tekst staat er nog.";
+        }
+        else if (_omschrijving.Text.Trim() != _promptBron)
+        {
+            _status.Text = "De prompt is klaar, maar je hebt de omschrijving intussen aangepast; hij staat bij ImageFunn › Wachtrij.";
+        }
+        else
+        {
+            // De stijl blijft in zijn eigen vak; die komt er bij Maak beeld achter.
+            _omschrijving.Text = verbeterd;
+            _status.Text = "Verbeterd - lees en pas aan, en druk dan op Maak beeld.";
         }
     }
 

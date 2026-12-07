@@ -87,9 +87,10 @@ public static class Promptschrijver
 
     /// <summary>
     /// De verbeterde prompt, of null met een fout: dan valt de aanroeper terug op de eigen tekst.
-    /// <paramref name="beeldmodel"/> bepaalt bij een beeldprompt (Beeld, Bewerk) hoe lang die mag zijn.
+    /// <paramref name="beeldmodel"/> bepaalt bij een beeldprompt (Beeld, Bewerk) hoe lang die mag zijn;
+    /// <paramref name="taalmodel"/> is een eigen keuze van het taalmodel (leeg = het chatmodel uit Instellingen).
     /// </summary>
-    public static async Task<(string? Prompt, string? Fout)> VerbeterAsync(string omschrijving, Promptsoort soort = Promptsoort.Beeld, string? beeldmodel = null)
+    public static async Task<(string? Prompt, string? Fout)> VerbeterAsync(string omschrijving, Promptsoort soort = Promptsoort.Beeld, string? beeldmodel = null, string? taalmodel = null, CancellationToken stop = default)
     {
         var instructie = soort switch
         {
@@ -123,7 +124,9 @@ public static class Promptschrijver
             [new("system", instructie), new("user", omschrijving)],
             onderdeel,
             temperatuur: 0.4,
-            limiet: TimeSpan.FromMinutes(3));
+            limiet: TimeSpan.FromMinutes(3),
+            stop: stop,
+            model: taalmodel);
         if (antwoord is null)
         {
             return (null, fout);

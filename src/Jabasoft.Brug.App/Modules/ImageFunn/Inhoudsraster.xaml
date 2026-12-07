@@ -23,6 +23,13 @@
                                   Margin="8"
                                   Foreground="{ThemeResource AccentBrush}"
                                   Visibility="{x:Bind Speelteken}" />
+                        <!-- Een werkmap krijgt geen miniatuur: wat erin zit kan in een uitgezette groep staan. -->
+                        <FontIcon Glyph="&#xE8B7;"
+                                  FontSize="44"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Foreground="{ThemeResource TextMutedBrush}"
+                                  Visibility="{x:Bind Mapteken}" />
                     </Grid>
                     <TextBlock Text="{x:Bind Titel}"
                                FontWeight="SemiBold"

@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace Jabasoft.Brug.App.Modules.ImageFunn;
 
 /// <summary>
-/// ImageFunn › Content: alle gemaakte beelden, video's en films plus de filmonderdelen, in groepen en met labels.
+/// ImageFunn › Content: alle gemaakte beelden, video's en films plus de filmonderdelen en de werkmappen, in groepen en met labels.
 /// Links de groepen (aan = zichtbaar in de andere ImageFunn-schermen), in het midden het raster met filters, rechts
 /// wat gekozen is: bekijken, indelen, doorsturen of verwijderen. Wat uit staat (groep uit) is hier ook niet te zien.
 /// </summary>
@@ -131,7 +131,9 @@ public sealed partial class ContentScherm : UserControl, IVerversbaar
 
             // Wat er al was, blijft hetzelfde object: dan blijven miniatuur, keuze en plek in het raster.
             var bekend = _alle.ToDictionary(i => i.Sleutel, StringComparer.OrdinalIgnoreCase);
-            _alle = [.. gevonden.Select(i => bekend.GetValueOrDefault(i.Sleutel) ?? i).OrderByDescending(i => i.Gemaakt)];
+            // Een werkmap die gegroeid is, krijgt een andere titel en dus wel een nieuw object.
+            _alle = [.. gevonden.Select(i => bekend.GetValueOrDefault(i.Sleutel) is { } oud && oud.Titel == i.Titel ? oud : i)
+                .OrderByDescending(i => i.Gemaakt)];
             _gelezen = true;
             await HerindeelAsync();
         }

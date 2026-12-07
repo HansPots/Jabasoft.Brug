@@ -49,7 +49,8 @@ public static partial class Vertaler
         string woordenlijst,
         bool verdeelRegels,
         Action<int, int> voortgang,
-        CancellationToken stop)
+        CancellationToken stop,
+        string? taalmodel = null)
     {
         var instructie = OndertitelInstructie.Replace("{0}", Woordenlijst(woordenlijst));
         var vertaald = new Dictionary<int, string>();
@@ -71,7 +72,7 @@ public static partial class Vertaler
             var ontbreekt = blok;
             for (var poging = 0; poging < 2 && ontbreekt.Count > 0; poging++)
             {
-                var (antwoord, fout, gebruikt) = await VraagBlokAsync(instructie, ontbreekt, context, stop).ConfigureAwait(false);
+                var (antwoord, fout, gebruikt) = await VraagBlokAsync(instructie, ontbreekt, context, stop, taalmodel).ConfigureAwait(false);
                 if (fout is not null)
                 {
                     return (null, fout);
@@ -104,7 +105,7 @@ public static partial class Vertaler
     }
 
     private static async Task<(Dictionary<int, string> Antwoord, string? Fout, string Model)> VraagBlokAsync(
-        string instructie, IReadOnlyList<Ondertitelregel> blok, IReadOnlyList<JsonObject> context, CancellationToken stop)
+        string instructie, IReadOnlyList<Ondertitelregel> blok, IReadOnlyList<JsonObject> context, CancellationToken stop, string? taalmodel)
     {
         var invoer = new JsonArray(blok.Select(r => (JsonNode)new JsonObject { ["id"] = r.Nummer, ["nl"] = r.Tekst }).ToArray());
         var vraag = new StringBuilder();
@@ -123,7 +124,8 @@ public static partial class Vertaler
             "Vertalen (ondertitels)",
             temperatuur: 0.2,
             limiet: TimeSpan.FromMinutes(10),
-            stop: stop).ConfigureAwait(false);
+            stop: stop,
+            model: taalmodel).ConfigureAwait(false);
 
         if (tekst is null)
         {
@@ -178,7 +180,7 @@ public static partial class Vertaler
 
     /// <summary>Vertaalt gewone tekst, in stukken langs de alinea's zodat een lange tekst niet in een keer hoeft.</summary>
     public static async Task<(string? Tekst, string? Fout, string Model)> VertaalTekstAsync(
-        string tekst, string woordenlijst, Action<int, int> voortgang, CancellationToken stop)
+        string tekst, string woordenlijst, Action<int, int> voortgang, CancellationToken stop, string? taalmodel = null)
     {
         var instructie = TekstInstructie.Replace("{0}", Woordenlijst(woordenlijst));
         var stukken = Knip(tekst.Replace("\r\n", "\n"), 2500);
@@ -194,7 +196,8 @@ public static partial class Vertaler
                 "Vertalen (tekst)",
                 temperatuur: 0.2,
                 limiet: TimeSpan.FromMinutes(10),
-                stop: stop).ConfigureAwait(false);
+                stop: stop,
+                model: taalmodel).ConfigureAwait(false);
             if (antwoord is null)
             {
                 return (null, fout ?? "Het model gaf geen antwoord.", gebruikt);

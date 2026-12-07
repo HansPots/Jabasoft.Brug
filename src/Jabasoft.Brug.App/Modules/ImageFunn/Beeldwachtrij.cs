@@ -45,10 +45,11 @@ public sealed class WachtrijOpdracht
     public const string Video = "video";
     public const string Film = "film";
     public const string Tekst = "tekst";
+    public const string Schrijven = "prompt";
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
 
-    /// <summary>"beeld", "video", "film" of "tekst" (Beeld naar tekst).</summary>
+    /// <summary>"beeld", "video", "film", "tekst" (Beeld naar tekst) of "prompt" (een omschrijving laten omschrijven).</summary>
     public string Soort { get; set; } = Beeld;
 
     /// <summary>De prompt zoals hij naar het model gaat (omschrijving met de stijltekst erachter).</summary>
@@ -94,6 +95,16 @@ public sealed class WachtrijOpdracht
 
     public string Wens { get; set; } = string.Empty;
 
+    // ---- prompt (de omschrijving staat in Prompt, het resultaat bij de taak in Tekst)
+
+    public Promptsoort Schrijfsoort { get; set; }
+
+    /// <summary>Voor welk beeldmodel de prompt is (alleen bij een beeldprompt).</summary>
+    public string? Beeldmodel { get; set; }
+
+    /// <summary>Een eigen keuze van het taalmodel; leeg = het chatmodel uit Instellingen.</summary>
+    public string? Taalmodel { get; set; }
+
     /// <summary>Een nieuwe opdracht met dezelfde instellingen en alles wachtend; bij beeld en video met een nieuwe seed (dezelfde seed geeft hetzelfde resultaat).</summary>
     public WachtrijOpdracht Kopie()
     {
@@ -123,6 +134,7 @@ public sealed class WachtrijTaakMislukt(string melding) : Exception(melding);
 /// Een model wisselen kost 15 tot 35 seconden (de beeldservice start opnieuw om geheugen vrij te maken) en ComfyUI
 /// starten duurt nog langer, dus de wachtrij werkt per model: wat nog wacht voor het model dat nu geladen is, gaat
 /// eerst. Pas daarna komt het volgende model aan de beurt. Alle video's hebben samen één "model".
+/// Prompts (een omschrijving laten omschrijven door het taalmodel) gaan voor zodra er toch van model gewisseld wordt.
 ///
 /// Los van het scherm, zodat de wachtrij doorloopt als je naar een ander scherm gaat. Alles gebeurt op de UI-thread
 /// (aanroepen vanuit het scherm, voortgang en gebeurtenissen). De wachtrij wordt bewaard in
@@ -217,6 +229,40 @@ public static partial class Beeldwachtrij
             Wens = wens,
             Taken = [new WachtrijTaak { Model = WachtrijOpdracht.Tekst }],
         });
+
+    /// <summary>Zet een omschrijving klaar om er een prompt van te laten schrijven; gaat voor bij de eerstvolgende modelwissel.</summary>
+    public static WachtrijOpdracht VoegPromptToe(string omschrijving, Promptsoort soort, string? beeldmodel = null, string? taalmodel = null) =>
+        VoegToe(new WachtrijOpdracht
+        {
+            Soort = WachtrijOpdracht.Schrijven,
+            Prompt = omschrijving,
+            Schrijfsoort = soort,
+            Beeldmodel = beeldmodel,
+            Taalmodel = taalmodel,
+            Taken = [new WachtrijTaak { Model = WachtrijOpdracht.Schrijven }],
+        });
+
+    /// <summary>
+    /// Ziet van een prompt af: wachtend gaat hij uit de lijst, lopend wordt hij afgebroken. Anders dan
+    /// <see cref="StopHuidigeAsync"/> loopt de wachtrij gewoon door.
+    /// </summary>
+    public static void StopPrompt(WachtrijOpdracht opdracht)
+    {
+        if (opdracht.Soort != WachtrijOpdracht.Schrijven)
+        {
+            return;
+        }
+
+        if (opdracht.Taken.Any(t => t.Status == WachtrijTaak.Bezig))
+        {
+            _stopGevraagd = true;
+            _stop?.Cancel();
+        }
+        else
+        {
+            Verwijder(opdracht);
+        }
+    }
 
     /// <summary>Zet een video (beide fasen achter elkaar) in de wachtrij. <paramref name="bron"/> is leeg bij Tekst naar video.</summary>
     public static WachtrijOpdracht VoegVideoToe(string prompt, string? bron, int breedte, int hoogte, int seconden, int seed, string kwaliteit, string negatief, int tussenbeelden, string videomodel) =>
@@ -398,10 +444,8 @@ public static partial class Beeldwachtrij
         try
         {
             // Het model dat al geladen is, gaat eerst: dat scheelt een herstart van de beeldservice.
-            if (await Beeldservice.GezondheidAsync() is { ModelGeladen: true } gezond)
-            {
-                _laatsteModel = gezond.BeeldModel;
-            }
+            // Is er niets geladen, dan telt een eerder model niet meer mee (een prompt hoeft er dan niet op te wachten).
+            _laatsteModel = await Beeldservice.GezondheidAsync() is { ModelGeladen: true } gezond ? gezond.BeeldModel : null;
 
             while (!Gepauzeerd && Volgende() is var (opdracht, taak) && taak is not null)
             {
@@ -417,25 +461,33 @@ public static partial class Beeldwachtrij
         }
     }
 
-    /// <summary>De volgende taak: eerst wat voor het geladen model wacht, anders de oudste.</summary>
+    /// <summary>
+    /// De volgende taak: eerst wat voor het geladen model wacht, anders de oudste. Moet daarvoor van model gewisseld
+    /// worden, dan gaat een wachtende prompt eerst.
+    /// </summary>
     private static (WachtrijOpdracht? Opdracht, WachtrijTaak? Taak) Volgende()
     {
-        (WachtrijOpdracht? Opdracht, WachtrijTaak? Taak) oudste = (null, null);
-        var groeperen = Groeperen;
-        foreach (var opdracht in Lijst)
+        var wachtend = Lijst
+            .SelectMany(o => o.Taken.Where(t => t.Status == WachtrijTaak.Wachtend).Select(t => (Opdracht: o, Taak: t)))
+            .ToList();
+        if (wachtend.Count == 0)
         {
-            foreach (var taak in opdracht.Taken.Where(t => t.Status == WachtrijTaak.Wachtend))
-            {
-                if (groeperen && taak.Model == _laatsteModel)
-                {
-                    return (opdracht, taak);
-                }
-
-                oudste = oudste.Taak is null ? (opdracht, taak) : oudste;
-            }
+            return (null, null);
         }
 
-        return oudste;
+        var volgende = Groeperen ? wachtend.FirstOrDefault(w => w.Taak.Model == _laatsteModel) : default;
+        if (volgende.Taak is null)
+        {
+            volgende = wachtend[0];
+        }
+
+        if (volgende.Taak.Model != _laatsteModel
+            && wachtend.FirstOrDefault(w => w.Opdracht.Soort == WachtrijOpdracht.Schrijven) is { Taak: not null } prompt)
+        {
+            return prompt;
+        }
+
+        return volgende;
     }
 
     private static async Task VoerUitAsync(WachtrijOpdracht opdracht, WachtrijTaak taak)
@@ -468,6 +520,9 @@ public static partial class Beeldwachtrij
                     break;
                 case WachtrijOpdracht.Tekst:
                     await TekstAsync(opdracht, taak);
+                    break;
+                case WachtrijOpdracht.Schrijven:
+                    await PromptAsync(opdracht, taak);
                     break;
                 default:
                     await BeeldAsync(opdracht, taak);

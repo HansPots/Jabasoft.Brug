@@ -15,6 +15,9 @@ public enum Inhoudsoort
     Castbeeld,
     Sleutelbeeld,
     Scene,
+
+    /// <summary>Een hele opdrachtmap zonder eindresultaat (cast, sleutelbeelden, voorvertoning, gestopt of mislukt).</summary>
+    Werkmap,
 }
 
 /// <summary>
@@ -64,7 +67,14 @@ public sealed class Inhoudsitem(string sleutel, string bestand, Inhoudsoort soor
     /// <summary>In een groep die uit staat: dan toont geen ander scherm dit.</summary>
     public bool Verborgen => Groep is { Zichtbaar: false };
 
+    public bool IsWerkmap => Soort == Inhoudsoort.Werkmap;
+
+    /// <summary>Een los beeldbestand: alleen dat kan naar een ander scherm.</summary>
+    public bool IsBeeld => !IsVideo && !IsWerkmap;
+
     public Visibility Speelteken => IsVideo ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility Mapteken => IsWerkmap ? Visibility.Visible : Visibility.Collapsed;
 
     public string Soortnaam => Naam(Soort);
 
@@ -101,6 +111,7 @@ public sealed class Inhoudsitem(string sleutel, string bestand, Inhoudsoort soor
         Inhoudsoort.Film => "Film",
         Inhoudsoort.Castbeeld => "Castbeeld",
         Inhoudsoort.Sleutelbeeld => "Sleutelbeeld",
+        Inhoudsoort.Werkmap => "Werkmap",
         _ => "Scène",
     };
 
@@ -114,7 +125,7 @@ public sealed class Inhoudsitem(string sleutel, string bestand, Inhoudsoort soor
     /// <summary>Haalt de miniatuur op (bij een video een beeld uit de video, via Windows). Eén keer per item.</summary>
     public async Task LaadMiniatuurAsync()
     {
-        if (_laadt || Miniatuur is not null)
+        if (_laadt || Miniatuur is not null || IsWerkmap)
         {
             return;
         }

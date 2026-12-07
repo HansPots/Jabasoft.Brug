@@ -236,6 +236,32 @@ public static partial class Beeldwachtrij
         Rond(taak, bron, $"gelezen door {model}");
     }
 
+    // ---------------------------------------------------------------- prompt
+
+    /// <summary>
+    /// Een omschrijving door het taalmodel laten omschrijven tot een prompt (zie <see cref="Promptschrijver"/>; die
+    /// maakt zelf eerst ruimte voor het taalmodel). Het resultaat staat bij de taak; het scherm dat erom vroeg haalt het
+    /// daar op.
+    /// </summary>
+    private static async Task PromptAsync(WachtrijOpdracht opdracht, WachtrijTaak taak)
+    {
+        taak.Melding = "Het taalmodel schrijft de prompt…";
+        Getik?.Invoke();
+        App.AppLog.Schrijf("imagefunn", $"Wachtrij: prompt maken ({opdracht.Schrijfsoort}, {opdracht.Taalmodel ?? "standaardmodel"})");
+
+        var (prompt, fout) = await Promptschrijver.VerbeterAsync(
+            opdracht.Prompt, opdracht.Schrijfsoort, opdracht.Beeldmodel, opdracht.Taalmodel, _stop!.Token);
+        if (prompt is null)
+        {
+            throw new WachtrijTaakMislukt($"Mislukt: {fout}");
+        }
+
+        taak.Tekst = prompt;
+        taak.Status = WachtrijTaak.Klaar;
+        taak.Melding = $"{prompt.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length} woorden";
+        taak.Voortgang = 1;
+    }
+
     // ---------------------------------------------------------------- hulp
 
     /// <summary>Meldingen van de beeldservice tijdens het wachten op de beurt, tot de opdracht zelf loopt.</summary>

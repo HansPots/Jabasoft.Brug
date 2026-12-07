@@ -11,7 +11,7 @@ namespace Jabasoft.Brug.App.Modules.ImageFunn;
 /// tokens (onder "ImageFunn" met het onderdeel erbij).
 ///
 /// Welk model: het model dat in de broker voor die taak staat (chatModel of
-/// beeldModel), op de actieve server.
+/// beeldModel), op de actieve server, tenzij <c>model</c> een eigen keuze meegeeft.
 /// </summary>
 public static class Taalvraag
 {
@@ -30,7 +30,8 @@ public static class Taalvraag
         string onderdeel,
         double temperatuur = 0.4,
         TimeSpan? limiet = null,
-        CancellationToken stop = default)
+        CancellationToken stop = default,
+        string? model = null)
     {
         // Om en om: de beeldservice en het taalmodel passen samen niet in het werkgeheugen.
         await Beeldservice.MaakRuimteVoorTaalmodelAsync().ConfigureAwait(false);
@@ -44,7 +45,8 @@ public static class Taalvraag
         var provider = geheel["provider"]?.GetValue<string>() ?? "LmStudio";
         var sectie = geheel[provider == "Ollama" ? "ollama" : "lmStudio"] as JsonObject;
         var url = sectie?["url"]?.GetValue<string>() ?? "";
-        var model = sectie?[taak]?.GetValue<string>();
+        // Een eigen modelkeuze (bijvoorbeeld bij ImageFunn › Prompt) gaat voor het model dat voor de taak is ingesteld.
+        model = string.IsNullOrWhiteSpace(model) ? sectie?[taak]?.GetValue<string>() : model;
         if (string.IsNullOrWhiteSpace(model) && taak != "chatModel")
         {
             model = sectie?["chatModel"]?.GetValue<string>();

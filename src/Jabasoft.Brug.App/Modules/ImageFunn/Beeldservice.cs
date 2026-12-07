@@ -140,6 +140,27 @@ public static class Beeldservice
         }
     }
 
+    /// <summary>
+    /// Of de service deze opdracht nu uitvoert of in de rij heeft. Start de service niet: draait hij niet of kent hij
+    /// de opdracht niet, dan loopt er niets. Antwoordt hij niet op tijd, dan telt dat als lopend.
+    /// </summary>
+    public static async Task<bool> LooptAsync(string jobId)
+    {
+        try
+        {
+            var stand = await Http.GetFromJsonAsync<BeeldJobStatus>($"/jobs/{jobId}").ConfigureAwait(false);
+            return stand?.Status is "wachtend" or "bezig";
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+        catch (TaskCanceledException)
+        {
+            return true;
+        }
+    }
+
     /// <summary>Alle eerder gemaakte opdrachten van een soort ("beeld", "video", "film"), nieuwste eerst.</summary>
     public static async Task<List<BeeldJobStatus>> LijstAsync(string soort) =>
         await MetHerstelAsync(() => Http.GetFromJsonAsync<List<BeeldJobStatus>>($"/jobs?soort={soort}"), null).ConfigureAwait(false) ?? [];

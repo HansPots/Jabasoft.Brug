@@ -48,7 +48,7 @@ public sealed class WachtrijScherm : UserControl
         ToolTipService.SetToolTip(_stop, "Stopt wat nu gemaakt wordt en pauzeert de wachtrij.");
         _wis = Bouw.Knop("Wis afgehandeld", (_, _) => Beeldwachtrij.WisAfgehandeld(), "TextMutedBrush");
         ToolTipService.SetToolTip(_wis, "Haalt wat klaar, mislukt of gestopt is uit de lijst. De resultaten zelf blijven bestaan.");
-        ToolTipService.SetToolTip(_groeperen, "Aan: wat voor het model dat nu geladen is wacht, gaat voor (de wachtrij wisselt zo weinig mogelijk van model). Uit: strikt op volgorde van de lijst.");
+        ToolTipService.SetToolTip(_groeperen, "Aan: wat voor het model dat nu geladen is wacht, gaat voor (de wachtrij wisselt zo weinig mogelijk van model). Uit: strikt op volgorde van de lijst. In beide gevallen gaat een prompt voor zodra er van model gewisseld wordt.");
         _groeperen.Checked += (_, _) => Beeldwachtrij.Groeperen = true;
         _groeperen.Unchecked += (_, _) => Beeldwachtrij.Groeperen = false;
 
@@ -156,7 +156,7 @@ public sealed class WachtrijScherm : UserControl
                 {
                     new TextBlock
                     {
-                        Text = opdracht.Soort == WachtrijOpdracht.Video ? "▶" : opdracht.Soort == WachtrijOpdracht.Film ? "🎬" : opdracht.Soort == WachtrijOpdracht.Tekst ? "T" : "…",
+                        Text = opdracht.Soort == WachtrijOpdracht.Video ? "▶" : opdracht.Soort == WachtrijOpdracht.Film ? "🎬" : opdracht.Soort == WachtrijOpdracht.Tekst ? "T" : opdracht.Soort == WachtrijOpdracht.Schrijven ? "P" : "…",
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
                         Foreground = Bouw.Kleur("TextMutedBrush"),
@@ -178,7 +178,7 @@ public sealed class WachtrijScherm : UserControl
         {
             WachtrijOpdracht.Video => "AccentBrushLight",
             WachtrijOpdracht.Film => "TextMutedBrush",
-            WachtrijOpdracht.Tekst => "AccentBrushDark",
+            WachtrijOpdracht.Tekst or WachtrijOpdracht.Schrijven => "AccentBrushDark",
             _ => "AccentBrush",
         }));
         if (plek > 0)
@@ -200,7 +200,7 @@ public sealed class WachtrijScherm : UserControl
         ToolTipService.SetToolTip(kop, opdracht.Prompt);
         omschrijving.Children.Add(kop);
         omschrijving.Children.Add(Bouw.Tekst(Details(opdracht, taak), "LabelStijl", true));
-        if (opdracht.Soort == WachtrijOpdracht.Tekst && taak.Tekst is { Length: > 0 } gelezen)
+        if (opdracht.Soort is WachtrijOpdracht.Tekst or WachtrijOpdracht.Schrijven && taak.Tekst is { Length: > 0 } gelezen)
         {
             omschrijving.Children.Add(Bouw.Tekst(Onderdelen.Kort(gelezen.ReplaceLineEndings(" "), 320), "LabelStijl", true));
         }
@@ -256,9 +256,9 @@ public sealed class WachtrijScherm : UserControl
 
                 break;
             case WachtrijTaak.Klaar:
-                if (opdracht.Soort == WachtrijOpdracht.Tekst)
+                if (opdracht.Soort is WachtrijOpdracht.Tekst or WachtrijOpdracht.Schrijven)
                 {
-                    acties.Children.Add(IconKnop("", "Lees wat het model zag", async (_, _) => await ToonTekstAsync(taak)));
+                    acties.Children.Add(IconKnop("", "Lees de tekst van het model", async (_, _) => await ToonTekstAsync(taak)));
                 }
                 else if (opdracht.Soort == WachtrijOpdracht.Beeld)
                 {
@@ -323,6 +323,7 @@ public sealed class WachtrijScherm : UserControl
         WachtrijOpdracht.Video => "Video",
         WachtrijOpdracht.Film => "Film",
         WachtrijOpdracht.Tekst => "Beschrijving",
+        WachtrijOpdracht.Schrijven => "Prompt",
         _ => "Beeld",
     };
 
@@ -341,7 +342,15 @@ public sealed class WachtrijScherm : UserControl
             $"{(string.IsNullOrEmpty(o.Bron) ? "Tekst naar video" : "Beeld naar video")} · Wan 2.2 A14B · {o.Breedte} × {o.Hoogte} · {o.Seconden} s · {o.Kwaliteit} · seed {o.Seed}",
         WachtrijOpdracht.Film => $"Film maken · {o.Scenes} scènes · {o.Breedte} × {o.Hoogte} · {o.Kwaliteit}",
         WachtrijOpdracht.Tekst => $"Beeld naar tekst · {BeeldNaarTekst.DoelNaam(o.Doel)}",
+        WachtrijOpdracht.Schrijven => $"{PromptNaam(o)} · {o.Taalmodel ?? "standaardmodel"}",
         _ => $"{ModelNaam(taak.Model)} · {o.Breedte} × {o.Hoogte} · seed {o.Seed}",
+    };
+
+    private static string PromptNaam(WachtrijOpdracht o) => o.Schrijfsoort switch
+    {
+        Promptsoort.Scene => "Prompt voor een videoscène",
+        Promptsoort.Beweging => "Prompt voor beweging",
+        _ => o.Beeldmodel is { } model ? $"Prompt voor {ModelNaam(model)}" : "Prompt voor een beeld",
     };
 
     private static string ModelNaam(string tag) =>
@@ -414,6 +423,11 @@ public sealed class WachtrijScherm : UserControl
             paneel.Children.Add(doel);
             paneel.Children.Add(wens);
         }
+        else if (opdracht.Soort == WachtrijOpdracht.Schrijven)
+        {
+            prompt = new TextBox { Header = "Omschrijving (hier maakt het taalmodel een prompt van)", Text = opdracht.Prompt, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 150 };
+            paneel.Children.Add(prompt);
+        }
         else
         {
             prompt = new TextBox { Header = "Omschrijving (zoals hij naar het model gaat)", Text = opdracht.Prompt, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 150 };
@@ -482,15 +496,17 @@ public sealed class WachtrijScherm : UserControl
         Beeldwachtrij.Aangepast();
     }
 
-    /// <summary>Wat het model bij een beschrijving zag, om te lezen, te kopiëren of om er een beeld van te laten maken.</summary>
+    /// <summary>De tekst van een beschrijving of prompt, om te lezen, te kopiëren of om er een beeld van te laten maken.</summary>
     private async Task ToonTekstAsync(WachtrijTaak taak)
     {
         var tekst = taak.Tekst ?? "";
         var opdracht = Beeldwachtrij.Opdrachten.FirstOrDefault(o => o.Taken.Contains(taak));
+        var geschreven = opdracht?.Soort == WachtrijOpdracht.Schrijven;
+        var voorBeeld = geschreven ? opdracht!.Schrijfsoort == Promptsoort.Beeld : opdracht?.Doel == "prompt";
         var dialoog = new ContentDialog
         {
             XamlRoot = XamlRoot,
-            Title = opdracht is null ? "Beschrijving" : BeeldNaarTekst.DoelNaam(opdracht.Doel),
+            Title = opdracht is null ? "Beschrijving" : geschreven ? PromptNaam(opdracht) : BeeldNaarTekst.DoelNaam(opdracht.Doel),
             Content = new TextBox
             {
                 Text = tekst,
@@ -501,7 +517,7 @@ public sealed class WachtrijScherm : UserControl
                 Height = 380,
             },
             PrimaryButtonText = "Kopieer",
-            SecondaryButtonText = opdracht?.Doel == "prompt" ? "Maak er een beeld van" : "",
+            SecondaryButtonText = voorBeeld ? "Maak er een beeld van" : "",
             CloseButtonText = "Sluiten",
         };
         var keuze = await dialoog.ShowAsync();

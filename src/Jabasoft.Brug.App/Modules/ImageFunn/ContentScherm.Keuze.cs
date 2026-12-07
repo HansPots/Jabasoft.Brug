@@ -106,7 +106,7 @@ public sealed partial class ContentScherm
         _verwijderMeer = Bouw.Knop("Verwijderen", async (_, _) => await VerwijderAsync(), "TextMutedBrush");
         _naarVideoMeer = Bouw.Knop("Laat bewegen", (_, _) =>
         {
-            var paden = _raster.Keuze.Where(i => !i.IsVideo && !i.Verborgen).Select(i => i.Bestand).ToList();
+            var paden = _raster.Keuze.Where(i => i.IsBeeld && !i.Verborgen).Select(i => i.Bestand).ToList();
             if (paden.Count > 0)
             {
                 Doorgeven.NaarMeer("imagefunn.beeldnaarvideo", paden);
@@ -198,7 +198,7 @@ public sealed partial class ContentScherm
         _tabBeeld.Visibility = _tabInfo.Visibility = _meerGekozen ? Visibility.Collapsed : Visibility.Visible;
         _meerdeel.Visibility = _meerGekozen ? Visibility.Visible : Visibility.Collapsed;
         _verwijderMeer.Content = new TextBlock { Text = $"VERWIJDER {keuze.Count} ITEMS", CharacterSpacing = 100 };
-        var bewegen = keuze.Count(i => !i.IsVideo && !i.Verborgen);
+        var bewegen = keuze.Count(i => i.IsBeeld && !i.Verborgen);
         _naarVideoMeer.Content = new TextBlock { Text = $"LAAT {bewegen} BEELDEN BEWEGEN", CharacterSpacing = 100 };
         _naarVideoMeer.IsEnabled = bewegen > 0;
 
@@ -221,7 +221,7 @@ public sealed partial class ContentScherm
             VulInfo(een);
 
             // Wat uit staat, gaat niet naar een ander scherm; beschrijven en laten bewegen kan alleen met een beeld.
-            var mag = !een.IsVideo && !een.Verborgen;
+            var mag = een.IsBeeld && !een.Verborgen;
             _naarVideo.IsEnabled = _naarTekst.IsEnabled = _naarFilm.IsEnabled = mag;
         }
 
@@ -256,7 +256,8 @@ public sealed partial class ContentScherm
             _labellijst.Children.Add(weg);
         }
 
-        _groepkeuze.IsEnabled = _nieuwLabel.IsEnabled = _databaseFout is null;
+        // Een werkmap is niet in te delen: een uitgezette groep zou de bestanden erin niet verbergen.
+        _groepkeuze.IsEnabled = _nieuwLabel.IsEnabled = _databaseFout is null && !keuze.Any(i => i.IsWerkmap);
     }
 
     private async Task ToonVoorbeeldAsync(Inhoudsitem? item)
@@ -265,6 +266,12 @@ public sealed partial class ContentScherm
         LaatBestandLos();
         if (item is null)
         {
+            return;
+        }
+
+        if (item.IsWerkmap)
+        {
+            _keuzeMelding.Text = "Een map zonder eindresultaat heeft geen voorbeeld. Wat erin zit zie je onder Info en met Toon in map.";
             return;
         }
 
@@ -311,7 +318,7 @@ public sealed partial class ContentScherm
     {
         var label = tekst.Trim();
         var sleutels = _raster.Keuze.Select(i => i.Sleutel).ToList();
-        if (label.Length == 0 || sleutels.Count == 0)
+        if (label.Length == 0 || sleutels.Count == 0 || _raster.Keuze.Any(i => i.IsWerkmap))
         {
             return;
         }
@@ -343,7 +350,7 @@ public sealed partial class ContentScherm
 
     private void Stuur(string scherm)
     {
-        if (_raster.Keuze is [{ Verborgen: false, IsVideo: false } item])
+        if (_raster.Keuze is [{ Verborgen: false, IsBeeld: true } item])
         {
             Doorgeven.Naar(scherm, item.Bestand);
         }
@@ -375,11 +382,17 @@ public sealed partial class ContentScherm
 
         var gelukt = 0;
         var mislukt = new List<string>();
-        // Eerst de eindresultaten: een film neemt zijn onderdelen mee, en die zijn dan al weg.
-        foreach (var item in keuze.OrderByDescending(i => i.IsResultaat))
+        // Eerst wat een hele map meeneemt (eindresultaat of werkmap): de onderdelen daarin zijn dan al weg.
+        foreach (var item in keuze.OrderByDescending(i => i.IsResultaat || i.IsWerkmap))
         {
             try
             {
+                // Een map zonder eindresultaat kan van een opdracht zijn die nu nog loopt.
+                if (item.IsWerkmap && await Beeldservice.LooptAsync(Path.GetFileName(item.Bestand)))
+                {
+                    throw new InvalidOperationException("deze opdracht loopt nog.");
+                }
+
                 var vergeet = await Task.Run(() => VerwijderBestand(item));
                 gelukt++;
                 App.AppLog.Schrijf("imagefunn", $"{item.Soortnaam} verwijderd ({item.Sleutel})");
@@ -411,7 +424,7 @@ public sealed partial class ContentScherm
     /// </summary>
     private static string VerwijderBestand(Inhoudsitem item)
     {
-        if (!item.IsResultaat)
+        if (!item.IsResultaat && !item.IsWerkmap)
         {
             if (File.Exists(item.Bestand))
             {
@@ -422,7 +435,7 @@ public sealed partial class ContentScherm
         }
 
         // Alleen een map direct onder de uitvoermap, nooit iets daarbuiten.
-        var map = Path.GetDirectoryName(Path.GetFullPath(item.Bestand))!;
+        var map = item.IsWerkmap ? Path.GetFullPath(item.Bestand) : Path.GetDirectoryName(Path.GetFullPath(item.Bestand))!;
         if (!string.Equals(Path.GetDirectoryName(map), Path.GetFullPath(Beeldservice.Uitvoermap).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("dit bestand staat niet in een opdrachtmap van ImageFunn.");
@@ -436,8 +449,17 @@ public sealed partial class ContentScherm
         return Path.GetFileName(map) + "\\";
     }
 
+    private const string WerkmapWaarschuwing =
+        "Een filmverhaal kan bestanden uit zo'n map gebruiken (cast, sleutelbeelden, scènes, voorvertoningen); dat moet je dan opnieuw maken.";
+
     private static (string Titel, string Tekst) VraagVoorEen(Inhoudsitem item)
     {
+        if (item.IsWerkmap)
+        {
+            return ("Werkmap verwijderen?",
+                $"{item.Titel}\n\n{WerkmapWaarschuwing}\n\nDe hele map wordt definitief verwijderd, ook wat in een uitgezette groep zit; dit kan niet ongedaan gemaakt worden.");
+        }
+
         var uitleg = item.Soort switch
         {
             Inhoudsoort.Film => "De film en alle bijbehorende scènes, sleutelbeelden en castbeelden",
@@ -458,9 +480,14 @@ public sealed partial class ContentScherm
             tekst += "\n\nBij een film verdwijnen ook zijn scènes, sleutelbeelden en castbeelden, ook als je die niet gekozen hebt.";
         }
 
-        if (keuze.Any(i => !i.IsResultaat))
+        if (keuze.Any(i => !i.IsResultaat && !i.IsWerkmap))
         {
             tekst += "\n\nEen film die een gekozen onderdeel gebruikt, moet het opnieuw maken.";
+        }
+
+        if (keuze.Any(i => i.IsWerkmap))
+        {
+            tekst += $"\n\nBij een werkmap verdwijnt de hele map, ook wat in een uitgezette groep zit. {WerkmapWaarschuwing}";
         }
 
         return ($"{keuze.Count} items verwijderen?",

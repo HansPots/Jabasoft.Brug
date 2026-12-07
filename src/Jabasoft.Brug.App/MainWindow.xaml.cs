@@ -106,7 +106,7 @@ public sealed partial class MainWindow : Window
         "imagefunn.beeldnaarvideo" => new Modules.ImageFunn.VideoScherm(vanBeeld: true),
         "imagefunn.tekstnaarvideo" => new Modules.ImageFunn.VideoScherm(vanBeeld: false),
         "imagefunn.beeldnaartekst" => new Modules.ImageFunn.BeeldNaarTekst(),
-        "imagefunn.vertalen" => new Modules.ImageFunn.VertaalScherm(),
+        "imagefunn.prompt" => new Modules.ImageFunn.PromptScherm(),
         "imagefunn.film" => new Modules.ImageFunn.FilmScherm(),
         "imagefunn.wachtrij" => new Modules.ImageFunn.WachtrijScherm(),
         "imagefunn.content" =>new Modules.ImageFunn.ContentScherm(),

@@ -1,13 +1,15 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Jabasoft.Brug.App.Paginas;
 
 namespace Jabasoft.Brug.App.Modules.ImageFunn;
 
 /// <summary>
 /// Alles wat ImageFunn gemaakt heeft, rechtstreeks van schijf gelezen (de beeldservice hoeft niet te draaien): per
 /// opdrachtmap in de uitvoermap het eindresultaat (meta.json met beeld, video of film) en de filmonderdelen
-/// (cast\cast_*.png, scenes\sleutel_*.png en scenes\scene_*.mp4). Tussenbestanden en voorvertoningen tellen niet mee.
+/// (cast\cast_*.png, scenes\sleutel_*.png en scenes\scene_*.mp4). Tussenbestanden en voorvertoningen tellen niet apart
+/// mee; een map zonder eindresultaat staat er daarom ook als geheel bij (werkmap), met zijn grootte.
 /// </summary>
 public static partial class Inhoudsbibliotheek
 {
@@ -24,11 +26,17 @@ public static partial class Inhoudsbibliotheek
         {
             try
             {
-                var resultaat = Resultaat(uitvoer, map);
-                if (resultaat is not null)
+                Inhoudsitem? resultaat = null;
+                try
                 {
-                    lijst.Add(resultaat);
+                    resultaat = Resultaat(uitvoer, map);
                 }
+                catch (JsonException)
+                {
+                    // Een kapotte meta.json: de map is dan een werkmap en blijft zo te verwijderen.
+                }
+
+                lijst.Add(resultaat ?? Werkmap(uitvoer, map));
 
                 // Filmonderdelen zijn gemaakt met de modellen van hun film.
                 var beeldmodel = resultaat?.Beeldmodel ?? "";
@@ -131,7 +139,41 @@ public static partial class Inhoudsbibliotheek
         };
     }
 
-    private static void Filmdelen(List<Inhoudsitem> lijst, string uitvoer, string map, string patroon, Inhoudsoort soort, string model)
+    /// <summary>
+    /// Een opdrachtmap zonder eindresultaat als geheel. Dat is niet vanzelf rommel: cast, sleutelbeelden en
+    /// voorvertoningen krijgen nooit een meta.json, en een filmverhaal kan ernaar verwijzen.
+    /// </summary>
+    private static Inhoudsitem Werkmap(string uitvoer, string map)
+    {
+        var bestanden = new DirectoryInfo(map).GetFiles("*", SearchOption.AllDirectories);
+        var namen = bestanden.Select(b => b.Name).ToList();
+        bool Heeft(params string[] begin) => namen.Any(n => begin.Any(b => n.StartsWith(b, StringComparison.OrdinalIgnoreCase)));
+
+        var wat = bestanden.Length == 0 ? "Lege map"
+            : Heeft("scene_", "voorvertoning_", "tussenstand_", "bron_") ? "Film zonder eindresultaat"
+            : Heeft("sleutel_") ? "Sleutelbeelden"
+            : Heeft("cast_") ? "Cast"
+            : "Zonder eindresultaat";
+        var bytes = bestanden.Sum(b => b.Length);
+        var grootte = bytes >= 100_000
+            ? $"{(bytes / 1_048_576.0).ToString("0.0", Bouw.Nl)} MB"
+            : $"{Math.Ceiling(bytes / 1024.0).ToString("0", Bouw.Nl)} kB";
+
+        // De sleutel eindigt op een backslash: zo vergeet de database bij verwijderen alles onder deze map.
+        return new Inhoudsitem(Path.GetFileName(map) + "\\", map, Inhoudsoort.Werkmap, $"{wat} · {grootte}")
+        {
+            Gemaakt = new DateTimeOffset(Directory.GetCreationTimeUtc(map)),
+            Eigenschappen =
+            [
+                $"Inhoud: {wat}",
+                $"Grootte: {grootte}",
+                $"Bestanden: {bestanden.Length}",
+                $"Opdracht: {Path.GetFileName(map)}",
+            ],
+        };
+    }
+
+    private static void Filmdelen(List<Inhoudsitem> lijst,string uitvoer, string map, string patroon, Inhoudsoort soort, string model)
     {
         if (!Directory.Exists(map))
         {

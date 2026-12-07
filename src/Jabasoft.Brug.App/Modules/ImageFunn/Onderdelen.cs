@@ -213,7 +213,7 @@ public static class Onderdelen
 
     public static void ToonInMap(string? bestand)
     {
-        if (bestand is not null && File.Exists(bestand))
+        if (bestand is not null && (File.Exists(bestand) || Directory.Exists(bestand)))
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{bestand}\"") { UseShellExecute = true });
         }

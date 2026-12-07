@@ -115,9 +115,10 @@ public static class BeeldSessies
         {
             File.WriteAllText(Pad, JsonSerializer.Serialize(Alle(), Opties));
         }
-        catch (Exception)
+        catch (Exception fout)
         {
-            // Niet kunnen bewaren is jammer, maar mag het werken niet in de weg zitten.
+            // Niet kunnen bewaren mag het werken niet in de weg zitten, maar staat wel in het logboek.
+            App.AppLog.Schrijf("imagefunn", $"Aanwijzingen en versies niet bewaard: {fout.Message}");
         }
     }
 }
