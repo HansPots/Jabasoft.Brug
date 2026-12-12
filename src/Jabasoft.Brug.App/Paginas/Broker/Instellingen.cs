@@ -500,6 +500,9 @@ public sealed class Instellingen : BrokerPagina
         return Bouw.Paneel("Goose", inhoud, "Block");
     }
 
+    /// <summary>Wat Hermes minimaal aan context eist (HermesStatus.MinimaleContext in Jabasoft.Base).</summary>
+    private const int HermesMinimumContext = 64_000;
+
     private static Controls.Paneel HermesPaneel(Meting<JsonObject> hermes, List<string> modellen)
     {
         if (hermes.Waarde is not { } instelling)
@@ -507,12 +510,27 @@ public sealed class Instellingen : BrokerPagina
             return Bouw.Paneel("Hermes", Bouw.Melding($"Niet op te halen: {hermes.Fout}"));
         }
 
+        // Alleen modellen waar Hermes mee kan werken: de broker zegt per lokaal model hoeveel context het aankan.
+        var lokaleModellen = (instelling["lokaleModellen"] as JsonArray ?? [])
+            .OfType<JsonObject>()
+            .Select(m => (Naam: m["naam"]?.GetValue<string>() ?? "", Max: m["maxContext"]?.GetValue<int>() ?? 0))
+            .ToList();
+        var teKlein = lokaleModellen.Where(m => m.Max > 0 && m.Max < HermesMinimumContext).Select(m => m.Naam).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var geschikt = modellen.Count > 0
+            ? modellen.Where(naam => lokaleModellen.Any(m => m.Max >= HermesMinimumContext && string.Equals(m.Naam, naam, StringComparison.OrdinalIgnoreCase))).ToList()
+            : lokaleModellen.Where(m => m.Max >= HermesMinimumContext).Select(m => m.Naam).ToList();
+
+        var huidigModel = instelling["model"]?.GetValue<string>() ?? "";
+        var huidigLokaal = instelling["lokaalModel"]?.GetValue<string>() ?? "";
         var provider = new TextBox { Header = "Hoofdmodel via", Text = instelling["provider"]?.GetValue<string>() ?? "" };
-        var model = Keuze("Model", modellen, instelling["model"]?.GetValue<string>() ?? "", bewerkbaar: true);
-        var lokaal = Keuze("Model voor bijtaken en als reserve", modellen, instelling["lokaalModel"]?.GetValue<string>() ?? "", bewerkbaar: true);
+        var model = Keuze("Model", geschikt, huidigModel, bewerkbaar: true);
+        var lokaal = Keuze("Model voor bijtaken en als reserve", geschikt, huidigLokaal, bewerkbaar: true);
         var mcp = new ToggleSwitch { Header = "Jabasoft-tools (MCP) aan", IsOn = instelling["jabasoftMcp"]?.GetValue<bool>() ?? false };
         var context = Getalveld("Maximale context (0 = standaard)", instelling["maxContext"]?.GetValue<int>() ?? 0);
-        var melding = Bouw.Melding("");
+        var ongeschikt = new[] { huidigModel, huidigLokaal }.Where(teKlein.Contains).Distinct().ToList();
+        var melding = Bouw.Melding(ongeschikt.Count == 0
+            ? ""
+            : $"{string.Join(" en ", ongeschikt)} kan te weinig context aan voor Hermes (minstens {HermesMinimumContext:N0}). Kies een ander model.");
 
         var inhoud = new StackPanel { Spacing = 14, Children = { provider, model, lokaal, mcp, context } };
         inhoud.Children.Add(Bouw.Knop("Opslaan", async (_, _) =>
